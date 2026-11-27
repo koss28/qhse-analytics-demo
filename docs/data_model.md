@@ -1,0 +1,184 @@
+# DATA MODEL — формы, таблицы, роли
+
+Единая спецификация для обоих проектов:
+- проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
+- проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
+
+Версия: 2026-11-25.
+
+## Главные принципы
+1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
+2. **Справочники вместо ввода.** Человек выбирает только рабочее место (или сканирует QR).
+   Участок, ответственный, тип операции, дата карты рисков подставляются из справочников.
+3. **Авто-поля.** Автор, дата, время и смена заполняются автоматически и не показываются в форме.
+4. **Общие ключи для корреляций:** `workstation_id`, дата-время, `shift`.
+5. **Кнопки и счётчики вместо текста.** Свободный текст всегда по желанию.
+
+---
+
+## Справочники (заполняются один раз)
+
+### zones — участки
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| zone_id | str, PK | Z1 |
+| name | str | Décolletage |
+| responsible_id | FK employees | E003 |
+
+### workstations — рабочие места
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| workstation_id | str, PK | M07 |
+| name | str | Tour CN Citizen L20 n°7 |
+| zone_id | FK zones | Z1 |
+| ws_type | enum | machine, rectification, ebavurage, controle, lavage |
+| operation | enum | tournage, fraisage, décolletage, rectification, ébavurage, contrôle |
+| commissioning_year | int | 2009 |
+| risk_assessment_date | date | 2026-03-15 — последний пересмотр карты рисков (DUERP) |
+
+### employees — сотрудники (в проекте 1 — вымышленные коды)
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| employee_id | str, PK | E017 |
+| role | enum | operateur, controleur, maintenance, hse, direction, admin |
+| team | enum | matin, apres_midi, nuit |
+| default_workstation_id | FK workstations, nullable | M07 |
+| hire_date | date | 2025-09-01 |
+
+### parts — детали
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| part_ref | str, PK | AX-1042 |
+| designation | str | Axe Ø4 |
+| d1_nominal, d1_tol_low, d1_tol_high | float, мм | 4.000, -0.010, +0.010 |
+| d2_nominal, d2_tol_low, d2_tol_high | float, мм | 2.500, -0.008, +0.008 |
+| unit_cost_eur | float | 1.80 |
+
+### defect_types — типы брака
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| code | str, PK | BAV |
+| label | str | Bavure |
+| category | enum | DIAM (Ø), DIM (autre dimension), ASP (aspect) |
+
+Начальный список: DIAM1, DIAM2, LONG, BAV (bavure), RAY (rayure), CHOC, OXY (oxydation), AUTRE.
+
+---
+
+## Формы и таблицы событий
+
+### 1. Оператор / контролёр — «Fin de poste» (≤ 60 с)
+
+**shift_reports** — одна запись на человека × рабочее место × смену
+| Поле | Ввод | Тип / значения |
+| --- | --- | --- |
+| report_id | авто | PK |
+| date, shift | авто | дата; matin / apres_midi / nuit |
+| employee_id | авто (вход) | FK |
+| workstation_id | QR или «как вчера» | FK |
+| zone, responsible, operation | авто из справочника | не хранить, вычислять |
+| part_ref | по умолчанию последний | FK |
+| qty_produced | число | int ≥ 0 |
+| downtime_min | да/нет → минуты | int ≥ 0 |
+| comment, photo | по желанию | text, file |
+
+**defect_counts** — брак по типам, строки к shift_reports (счётчики +/−)
+| Поле | Тип |
+| --- | --- |
+| report_id | FK shift_reports |
+| defect_code | FK defect_types |
+| origin_workstation_id | FK workstations — откуда брак; у оператора = его место, у контролёра выбирается |
+| detection_stage | enum: au_poste, ebavurage, controle_final, client — авто из поста того, кто нашёл |
+| qty | int > 0 |
+
+**operator_interventions** — обслуживание за смену (галочки)
+| Поле | Тип |
+| --- | --- |
+| report_id | FK shift_reports |
+| kind | enum: changement_outil, reglage, changement_serie, nettoyage, autre |
+| detail | text, по желанию (например «fraise Ø3 changée») |
+
+**measurements** — замеры Ø1/Ø2, по желанию (в основном контролёр), для SPC
+| Поле | Тип |
+| --- | --- |
+| report_id | FK shift_reports |
+| measured_at | datetime, авто |
+| d1, d2 | float, мм |
+| instrument | str, по желанию |
+
+**Быстрые кнопки в любой момент смены:**
+- «Signaler une panne» → создаёт `maintenance_events` со статусом `signale`, уходит ремонтникам.
+- «Situation dangereuse» → создаёт `safety_events` с типом `situation_dangereuse`, уходит в HSE.
+
+### 2. Ремонтник (≤ 60 с, кнопки «Commencer» / «Terminer»)
+
+**maintenance_events**
+| Поле | Ввод | Тип / значения |
+| --- | --- | --- |
+| event_id | авто | PK |
+| workstation_id | QR или из заявки «panne» | FK |
+| zone, responsible | авто | вычислять |
+| kind | выбор | panne, preventif, amelioration |
+| status | авто по кнопкам | signale → en_cours → termine |
+| reported_by | авто (если заявка от оператора) | FK employees |
+| start_at, end_at | кнопки | datetime |
+| machine_stopped | да/нет | bool |
+| symptom | список + текст | enum: bruit, fuite, casse, electrique, precision, autre |
+| actions | список + текст | enum: remplacement_piece, reglage, graissage, nettoyage, autre |
+| parts_replaced | по желанию | text |
+| technician_id | авто (вход) | FK |
+| operator_id | авто из shift_reports этой смены, иначе выбор | FK, nullable |
+| lockout_done | да/нет | bool — consignation (LOTO), связь с HSE |
+| first_piece_check_required | да/нет | bool — создаёт задачу контролёру, связь с качеством |
+| photo | по желанию | file |
+
+### 3. Охрана труда
+
+**safety_events**
+| Поле | Ввод | Тип / значения |
+| --- | --- | --- |
+| event_id | авто | PK |
+| occurred_at | выбор, по умолчанию «сейчас» | datetime |
+| shift | авто из времени | enum |
+| reported_by | авто | FK |
+| workstation_id | выбор / QR | FK |
+| zone, responsible, risk_assessment_date | авто, показываются в карточке | вычислять; подсветка, если > 12 мес. |
+| kind | выбор | accident_arret, accident_sans_arret, soins, presqu_accident, situation_dangereuse |
+| description | текст + фото | text |
+| victim_id | выбор из списка, видит только HSE | FK, nullable |
+| body_part, injury_nature | списки | enum |
+| severity | шкала | 1–4 |
+| days_lost | дописывается позже | int, nullable |
+| linked_maintenance_id | авто-подсказка: ремонт на этом месте ±24 ч, подтвердить | FK, nullable |
+| immediate_actions, witnesses | текст | text |
+| root_cause_analysis | позже (arbre des causes) | text |
+
+### Общее для всех: corrective_actions (план действий, проект 2)
+| Поле | Тип |
+| --- | --- |
+| source_type, source_id | ссылка на любое событие |
+| description, owner_id, due_date | text, FK, date |
+| status | a_faire, en_cours, fait, verifie |
+
+---
+
+## Роли и видимость
+
+| Роль | Свои записи | Ремонты | Обслуживание операторов | Брак | HSE |
+| --- | --- | --- | --- | --- | --- |
+| Оператор / контролёр | создать, править 24 ч | — | свои | свои | только кнопка «situation dangereuse» |
+| Ремонтник | создать, вести статус | все | заявки «panne» | — | только кнопка «situation dangereuse» |
+| HSE | все инциденты | чтение | чтение | — | полный доступ |
+| Direction | — | чтение | чтение | чтение | чтение без имён пострадавших |
+| Admin | всё | всё | всё | всё | всё |
+
+Персональные данные (пострадавшие) — минимум: код сотрудника, имя видит только HSE.
+
+---
+
+## Что генерирует проект 1
+Те же таблицы: справочники + `shift_reports`, `defect_counts`, `operator_interventions`,
+`measurements`, `maintenance_events`, `safety_events`.
+Объёмы за 2 года (20 рабочих мест, ~40 сотрудников, 2–3 смены):
+shift_reports ~25 000 · defect_counts ~15 000 · operator_interventions ~20 000 ·
+measurements ~60 000 · maintenance_events ~1 500 · safety_events ~150.

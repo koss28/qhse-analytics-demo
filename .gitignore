@@ -1,0 +1,22 @@
+# Environnement virtuel Python
+.venv/
+
+# Caches Python et outils
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Données générées (reproductibles via le générateur, seed 42)
+data/*.db
+data/raw/*.csv
+
+# Secrets
+.env
+
+# Éditeurs et système
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
