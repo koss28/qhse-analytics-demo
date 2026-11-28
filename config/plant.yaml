@@ -1,0 +1,136 @@
+# Configuration de l'usine fictive « MicroMéca Demo ».
+# Source de vérité des champs : docs/data_model.md
+# Toutes les données sont inventées.
+
+# --- Paramètres généraux ------------------------------------------------------
+
+period:
+  start: 2024-01-01   # mois 1 = janvier 2024 ; mois 9 = sept. 2024 ; mois 14 = févr. 2025
+  years: 2
+
+shifts:
+  active: [matin, apres_midi, journee]   # « nuit » existe dans le modèle, désactivée pour le projet 1
+  # Les horaires de journée chevauchent le 2x8 : l'équipe d'une personne = son champ team
+  hours:
+    matin: {start: "05:00", end: "13:00"}
+    apres_midi: {start: "13:00", end: "21:00"}
+    journee: {start: "08:00", end: "16:00"}
+
+costs:
+  downtime_eur_per_hour: 90.0
+  detection_stage_factor:   # multiplicateur appliqué à parts.unit_cost_eur
+    au_poste: 1.0
+    ebavurage: 1.5
+    controle_final: 3.0
+    client: 10.0
+
+# --- Référentiels -------------------------------------------------------------
+
+zones:
+  - {zone_id: Z1, name: Décolletage, responsible_id: E002}
+  - {zone_id: Z2, name: Usinage, responsible_id: E003}
+  - {zone_id: Z3, name: Rectification, responsible_id: E004}
+  - {zone_id: Z4, name: Finition, responsible_id: E005}
+  - {zone_id: Z5, name: Assemblage et contrôle, responsible_id: E006}
+
+# schedule : 2x8 (matin + apres_midi) ou journee
+# risk_assessment_date : dernière révision du DUERP (certaines > 12 mois, voulu)
+workstations:
+  # Z1 — décolletage (2x8)
+  - {workstation_id: M01, name: Tour à poupée mobile n°1, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2015, risk_assessment_date: 2023-11-20}
+  - {workstation_id: M02, name: Tour à poupée mobile n°2, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2015, risk_assessment_date: 2023-11-20}
+  - {workstation_id: M03, name: Tour à poupée mobile n°3, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2018, risk_assessment_date: 2023-11-20}
+  - {workstation_id: M04, name: Tour à poupée mobile n°4, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2018, risk_assessment_date: 2022-06-14}
+  - {workstation_id: M05, name: Tour à poupée mobile n°5, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2020, risk_assessment_date: 2022-06-14}
+  - {workstation_id: M06, name: Tour à poupée mobile n°6, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2020, risk_assessment_date: 2024-03-05}
+  - {workstation_id: M07, name: Tour à poupée mobile n°7, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2009, risk_assessment_date: 2022-06-14}   # scénario 1 : usure outil
+  - {workstation_id: M08, name: Tour à poupée mobile n°8, zone_id: Z1, ws_type: machine, operation: décolletage, schedule: 2x8, commissioning_year: 2022, risk_assessment_date: 2024-03-05}
+  # Z2 — usinage (2x8)
+  - {workstation_id: M09, name: Centre de fraisage n°1, zone_id: Z2, ws_type: machine, operation: fraisage, schedule: 2x8, commissioning_year: 2016, risk_assessment_date: 2023-09-12}
+  - {workstation_id: M10, name: Centre de fraisage n°2, zone_id: Z2, ws_type: machine, operation: fraisage, schedule: 2x8, commissioning_year: 2019, risk_assessment_date: 2023-09-12}
+  - {workstation_id: M11, name: Tour CN n°1, zone_id: Z2, ws_type: machine, operation: tournage, schedule: 2x8, commissioning_year: 2012, risk_assessment_date: 2021-10-04}
+  - {workstation_id: M12, name: Tour CN n°2, zone_id: Z2, ws_type: machine, operation: tournage, schedule: 2x8, commissioning_year: 1998, risk_assessment_date: 2021-10-04}   # scénario 2 : machine ancienne
+  # Z3 — rectification (2x8)
+  - {workstation_id: R01, name: Rectifieuse sans centre n°1, zone_id: Z3, ws_type: rectification, operation: rectification, schedule: 2x8, commissioning_year: 2011, risk_assessment_date: 2024-01-22}
+  - {workstation_id: R02, name: Rectifieuse sans centre n°2, zone_id: Z3, ws_type: rectification, operation: rectification, schedule: 2x8, commissioning_year: 2017, risk_assessment_date: 2024-01-22}
+  # Z4 — finition (journée)
+  - {workstation_id: E01, name: Poste d'ébavurage manuel, zone_id: Z4, ws_type: ebavurage, operation: ébavurage, schedule: journee, commissioning_year: 2014, risk_assessment_date: 2022-02-28}
+  - {workstation_id: E02, name: Tonneau vibrant, zone_id: Z4, ws_type: ebavurage, operation: ébavurage, schedule: journee, commissioning_year: 2019, risk_assessment_date: 2023-05-16}
+  - {workstation_id: P01, name: Polisseuse, zone_id: Z4, ws_type: polissage, operation: polissage, schedule: journee, commissioning_year: 2017, risk_assessment_date: 2023-05-16}
+  - {workstation_id: S01, name: Cabine de sablage, zone_id: Z4, ws_type: sablage, operation: sablage, schedule: journee, commissioning_year: 2013, risk_assessment_date: 2022-02-28}
+  - {workstation_id: G01, name: Graveur laser, zone_id: Z4, ws_type: gravage, operation: gravage, schedule: journee, commissioning_year: 2021, risk_assessment_date: 2024-04-08}
+  # Z5 — assemblage et contrôle
+  - {workstation_id: A01, name: Poste d'assemblage, zone_id: Z5, ws_type: assemblage, operation: assemblage, schedule: journee, commissioning_year: 2018, risk_assessment_date: 2024-02-12}
+  - {workstation_id: C01, name: Contrôle en cours, zone_id: Z5, ws_type: controle, operation: contrôle, schedule: 2x8, commissioning_year: 2016, risk_assessment_date: 2024-02-12}   # seul contrôle en 2x8
+  - {workstation_id: C02, name: Contrôle final, zone_id: Z5, ws_type: controle, operation: contrôle, schedule: journee, commissioning_year: 2016, risk_assessment_date: 2024-02-12}
+
+# Par équipe 2x8 : 10 opérateurs, 1 contrôleur, 2 techniciens de maintenance.
+# Équipe journée : encadrement, HSE, finition, assemblage, contrôle.
+employees:
+  # Encadrement et support (journée)
+  - {employee_id: E001, role: direction, team: journee, default_workstation_id: null, hire_date: 2008-03-03}   # directeur de site
+  - {employee_id: E002, role: direction, team: journee, default_workstation_id: null, hire_date: 2010-09-01}   # chef d'atelier Z1
+  - {employee_id: E003, role: direction, team: journee, default_workstation_id: null, hire_date: 2013-01-07}   # chef d'atelier Z2
+  - {employee_id: E004, role: direction, team: journee, default_workstation_id: null, hire_date: 2016-05-02}   # chef d'atelier Z3
+  - {employee_id: E005, role: direction, team: journee, default_workstation_id: null, hire_date: 2012-11-05}   # chef d'atelier Z4
+  - {employee_id: E006, role: controleur, team: journee, default_workstation_id: C02, hire_date: 2011-04-04}   # responsable qualité Z5
+  - {employee_id: E007, role: hse, team: journee, default_workstation_id: null, hire_date: 2019-02-11}
+  # Équipe matin
+  - {employee_id: E008, role: operateur, team: matin, default_workstation_id: M01, hire_date: 2009-06-15}
+  - {employee_id: E009, role: operateur, team: matin, default_workstation_id: M03, hire_date: 2014-09-01}
+  - {employee_id: E010, role: operateur, team: matin, default_workstation_id: M05, hire_date: 2017-03-13}
+  - {employee_id: E011, role: operateur, team: matin, default_workstation_id: M07, hire_date: 2006-10-02}
+  - {employee_id: E012, role: operateur, team: matin, default_workstation_id: M09, hire_date: 2018-01-08}
+  - {employee_id: E013, role: operateur, team: matin, default_workstation_id: M10, hire_date: 2020-02-03}
+  - {employee_id: E014, role: operateur, team: matin, default_workstation_id: M11, hire_date: 2012-05-21}
+  - {employee_id: E015, role: operateur, team: matin, default_workstation_id: M12, hire_date: 2005-04-11}
+  - {employee_id: E016, role: operateur, team: matin, default_workstation_id: R01, hire_date: 2015-11-16}
+  - {employee_id: E017, role: operateur, team: matin, default_workstation_id: R02, hire_date: 2021-06-07}
+  - {employee_id: E018, role: controleur, team: matin, default_workstation_id: C01, hire_date: 2013-02-18}
+  - {employee_id: E019, role: maintenance, team: matin, default_workstation_id: null, hire_date: 2010-01-11}
+  - {employee_id: E020, role: maintenance, team: matin, default_workstation_id: null, hire_date: 2020-09-14}
+  # Équipe après-midi
+  - {employee_id: E021, role: operateur, team: apres_midi, default_workstation_id: M02, hire_date: 2016-04-04}
+  - {employee_id: E022, role: operateur, team: apres_midi, default_workstation_id: M04, hire_date: 2011-08-29}
+  - {employee_id: E023, role: operateur, team: apres_midi, default_workstation_id: M06, hire_date: 2019-05-06}
+  - {employee_id: E024, role: operateur, team: apres_midi, default_workstation_id: M08, hire_date: 2022-01-10}
+  - {employee_id: E025, role: operateur, team: apres_midi, default_workstation_id: M09, hire_date: 2015-03-02}
+  - {employee_id: E026, role: operateur, team: apres_midi, default_workstation_id: M10, hire_date: 2017-10-09}
+  - {employee_id: E027, role: operateur, team: apres_midi, default_workstation_id: M11, hire_date: 2008-12-01}
+  - {employee_id: E028, role: operateur, team: apres_midi, default_workstation_id: M12, hire_date: 2014-06-23}
+  - {employee_id: E029, role: operateur, team: apres_midi, default_workstation_id: R01, hire_date: 2020-11-02}
+  - {employee_id: E030, role: operateur, team: apres_midi, default_workstation_id: R02, hire_date: 2013-09-16}
+  - {employee_id: E031, role: controleur, team: apres_midi, default_workstation_id: C01, hire_date: 2016-01-04}
+  - {employee_id: E032, role: maintenance, team: apres_midi, default_workstation_id: null, hire_date: 2012-03-19}
+  - {employee_id: E033, role: maintenance, team: apres_midi, default_workstation_id: null, hire_date: 2023-02-06}
+  # Équipe journée — finition, assemblage, contrôle
+  - {employee_id: E034, role: operateur, team: journee, default_workstation_id: E01, hire_date: 2022-09-05}
+  - {employee_id: E035, role: operateur, team: journee, default_workstation_id: E02, hire_date: 2019-10-14}
+  - {employee_id: E036, role: operateur, team: journee, default_workstation_id: P01, hire_date: 2021-03-22}
+  - {employee_id: E037, role: operateur, team: journee, default_workstation_id: S01, hire_date: 2018-04-16}
+  - {employee_id: E038, role: operateur, team: journee, default_workstation_id: G01, hire_date: 2023-06-12}
+  - {employee_id: E039, role: operateur, team: journee, default_workstation_id: A01, hire_date: 2014-02-03}
+  - {employee_id: E040, role: controleur, team: journee, default_workstation_id: C02, hire_date: 2021-09-06}
+  # Nouvel opérateur (scénario 5 : embauche au mois 9)
+  - {employee_id: E041, role: operateur, team: apres_midi, default_workstation_id: M07, hire_date: 2024-09-02}
+
+# Cotes en mm, tolérances relatives au nominal
+parts:
+  - {part_ref: AX-1042, designation: Axe Ø4, d1_nominal: 4.000, d1_tol_low: -0.010, d1_tol_high: 0.010, d2_nominal: 2.500, d2_tol_low: -0.008, d2_tol_high: 0.008, unit_cost_eur: 1.80}
+  - {part_ref: AX-1065, designation: Axe Ø6, d1_nominal: 6.000, d1_tol_low: -0.012, d1_tol_high: 0.012, d2_nominal: 4.000, d2_tol_low: -0.010, d2_tol_high: 0.010, unit_cost_eur: 2.40}
+  - {part_ref: GO-2010, designation: Goupille Ø2, d1_nominal: 2.000, d1_tol_low: -0.005, d1_tol_high: 0.005, d2_nominal: 1.800, d2_tol_low: -0.005, d2_tol_high: 0.005, unit_cost_eur: 0.35}
+  - {part_ref: DO-3030, designation: Douille Ø3, d1_nominal: 3.000, d1_tol_low: -0.008, d1_tol_high: 0.008, d2_nominal: 1.500, d2_tol_low: 0.000, d2_tol_high: 0.010, unit_cost_eur: 1.10}
+  - {part_ref: VI-4016, designation: Vis épaulée M1.6, d1_nominal: 1.600, d1_tol_low: -0.015, d1_tol_high: 0.000, d2_nominal: 2.200, d2_tol_low: -0.010, d2_tol_high: 0.010, unit_cost_eur: 0.60}
+  - {part_ref: PI-5012, designation: Pignon module 0.2, d1_nominal: 5.200, d1_tol_low: -0.010, d1_tol_high: 0.010, d2_nominal: 1.200, d2_tol_low: -0.006, d2_tol_high: 0.006, unit_cost_eur: 3.90}
+  - {part_ref: AR-6025, designation: Arbre de transmission Ø2.5, d1_nominal: 2.500, d1_tol_low: -0.006, d1_tol_high: 0.006, d2_nominal: 2.000, d2_tol_low: -0.006, d2_tol_high: 0.006, unit_cost_eur: 2.10}
+  - {part_ref: BA-7040, designation: Bague Ø4, d1_nominal: 4.000, d1_tol_low: 0.000, d1_tol_high: 0.012, d2_nominal: 2.000, d2_tol_low: 0.000, d2_tol_high: 0.010, unit_cost_eur: 1.40}
+
+defect_types:
+  - {code: DIAM1, label: Diamètre 1 hors tolérance, category: DIAM}
+  - {code: DIAM2, label: Diamètre 2 hors tolérance, category: DIAM}
+  - {code: LONG, label: Longueur hors tolérance, category: DIM}
+  - {code: BAV, label: Bavure, category: ASP}
+  - {code: RAY, label: Rayure, category: ASP}
+  - {code: CHOC, label: Choc, category: ASP}
+  - {code: OXY, label: Oxydation, category: ASP}
+  - {code: AUTRE, label: Autre, category: ASP}
