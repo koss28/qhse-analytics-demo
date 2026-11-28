@@ -4,7 +4,7 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-11-25.
+Версия: 2026-11-28 (параметры: смены, стоимости; смена journee, поле schedule, 22 поста).
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -31,8 +31,9 @@
 | workstation_id | str, PK | M07 |
 | name | str | Tour CN Citizen L20 n°7 |
 | zone_id | FK zones | Z1 |
-| ws_type | enum | machine, rectification, ebavurage, controle, lavage |
-| operation | enum | tournage, fraisage, décolletage, rectification, ébavurage, contrôle |
+| ws_type | enum | machine, rectification, ebavurage, polissage, sablage, gravage, assemblage, controle, lavage |
+| operation | enum | tournage, fraisage, décolletage, rectification, ébavurage, polissage, sablage, gravage, assemblage, contrôle |
+| schedule | enum | `2x8` (matin + apres_midi) или `journee` — в каком режиме работает пост |
 | commissioning_year | int | 2009 |
 | risk_assessment_date | date | 2026-03-15 — последний пересмотр карты рисков (DUERP) |
 
@@ -41,7 +42,7 @@
 | --- | --- | --- |
 | employee_id | str, PK | E017 |
 | role | enum | operateur, controleur, maintenance, hse, direction, admin |
-| team | enum | matin, apres_midi, nuit |
+| team | enum | matin, apres_midi, journee, nuit (nuit пока не используется) |
 | default_workstation_id | FK workstations, nullable | M07 |
 | hire_date | date | 2025-09-01 |
 
@@ -73,7 +74,7 @@
 | Поле | Ввод | Тип / значения |
 | --- | --- | --- |
 | report_id | авто | PK |
-| date, shift | авто | дата; matin / apres_midi / nuit |
+| date, shift | авто | дата; matin / apres_midi / journee / nuit — **= team автора**, не из времени |
 | employee_id | авто (вход) | FK |
 | workstation_id | QR или «как вчера» | FK |
 | zone, responsible, operation | авто из справочника | не хранить, вычислять |
@@ -139,7 +140,7 @@
 | --- | --- | --- |
 | event_id | авто | PK |
 | occurred_at | выбор, по умолчанию «сейчас» | datetime |
-| shift | авто из времени | enum |
+| shift | авто: team автора; если автора нет — по времени и `schedule` поста | enum |
 | reported_by | авто | FK |
 | workstation_id | выбор / QR | FK |
 | zone, responsible, risk_assessment_date | авто, показываются в карточке | вычислять; подсветка, если > 12 мес. |
@@ -176,9 +177,21 @@
 
 ---
 
+## Параметры (не таблицы, хранятся в `config/plant.yaml`)
+
+| Параметр | Тип | Значение / пример |
+| --- | --- | --- |
+| period.start, period.years | date, int | начало периода данных, число лет (2) |
+| shifts.active | list[enum] | проект 1: `matin`, `apres_midi`, `journee`. `nuit` остаётся в enum, включается позже при необходимости |
+| shifts.hours | start–end по смене | matin 05:00–13:00, apres_midi 13:00–21:00, journee 08:00–16:00. journee пересекается с 2×8, поэтому смена = team сотрудника, время — только запасной вариант |
+| costs.downtime_eur_per_hour | float | стоимость часа простоя станка |
+| costs.detection_stage_factor | dict | множитель к `unit_cost_eur` по месту обнаружения брака: au_poste 1 · ebavurage 1.5 · controle_final 3 · client 10 |
+
+---
+
 ## Что генерирует проект 1
 Те же таблицы: справочники + `shift_reports`, `defect_counts`, `operator_interventions`,
 `measurements`, `maintenance_events`, `safety_events`.
-Объёмы за 2 года (20 рабочих мест, ~40 сотрудников, 2–3 смены):
+Объёмы за 2 года (22 рабочих места, ~40 сотрудников, смены 2×8 + journee):
 shift_reports ~25 000 · defect_counts ~15 000 · operator_interventions ~20 000 ·
 measurements ~60 000 · maintenance_events ~1 500 · safety_events ~150.
