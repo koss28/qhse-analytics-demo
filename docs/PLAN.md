@@ -2,9 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S1**
+- Следующая сессия: **S2** (в работе)
 - Блокеры: нет
-- Заметки: —
+- Заметки: 2 смены (matin, apres_midi), ночь — позже при необходимости; сценарий 3 требует замены
 
 ## Цель проекта
 К 14.02.2027: публичный репозиторий с генератором вымышленных данных завода «MicroMéca Demo»
@@ -61,7 +61,7 @@ qhse-analytics-demo/
 ## Сессии
 
 ### W2 — фундамент и генератор
-- [ ] **S1** Репозиторий: git init, репозиторий на github.com (без README) + `git remote add origin` + `git push -u origin main`, requirements.txt, pyproject.toml (ruff, pytest), README (заготовка FR/EN), .venv (Python 3.14), папки для S3–S4. (.gitignore и скелет папок готовы в S0.) → коммит `chore: initialisation du projet`
+- [x] **S1** Репозиторий: git init, репозиторий на github.com (без README) + `git remote add origin` + `git push -u origin main`, requirements.txt, pyproject.toml (ruff, pytest), README (заготовка FR/EN), .venv (Python 3.14), папки для S3–S4. (.gitignore и скелет папок готовы в S0.) → коммит `chore: initialisation du projet`
 - [ ] **S2** `config/plant.yaml` по `docs/data_model.md`: 5 участков с ответственными, 20 рабочих мест (тип, операция, год, дата карты рисков), ~40 сотрудников (роль, смена, место по умолчанию), 8 деталей с допусками, типы брака, стоимости. Чтение через PyYAML + тест загрузки.
 - [ ] **S3** `generate/calendar.py` (рабочие дни FR, смены), `reference.py` (справочники из конфига → CSV), `shift_reports.py` (кто, где, какая деталь, сколько произвёл, простой) → CSV.
 - [ ] **S4** `generate/quality.py`: `defect_counts` (по типам, origin_workstation, detection_stage) и `measurements` (Ø1/Ø2 нормальное распределение, σ под Cpk 1,0–1,8 по месту) → CSV.

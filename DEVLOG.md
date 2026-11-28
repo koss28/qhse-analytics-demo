@@ -8,3 +8,4 @@
 | 2026-11-23 | S0 | Подготовлены CLAUDE.md, docs/PLAN.md, DEVLOG.md | S1: инициализация репозитория | — |
 | 2026-11-25 | S0 | Модель данных переработана: формы «Fin de poste», ремонт, HSE, справочники, роли → docs/data_model.md; PLAN S2–S8 обновлён | S1: инициализация репозитория | — |
 | 2026-11-27 | S0 | Скелет проекта: .gitignore, папки src/qhse/generate, tests, config, data/raw; Python 3.14 вместо 3.12; S1 без gh (репозиторий через github.com) | S1: git, .venv, requirements, pyproject, README | — |
+| 2026-11-28 | S1 | git + GitHub, .venv (Python 3.14), pyproject (ruff, pytest), requirements (UTF-8, только прямые зависимости), README FR/EN | S2: config/plant.yaml | requirements.txt был в UTF-16 после pip freeze в PowerShell — переписан |
