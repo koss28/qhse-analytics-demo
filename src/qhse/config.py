@@ -29,7 +29,5 @@ def load_plant_config(path: Path | str = DEFAULT_CONFIG_PATH) -> dict:
         >>> cfg["workstations"][0]["workstation_id"]
         'M01'
     """
-    # TODO(human): ouvrir le fichier en UTF-8 et le lire avec yaml.safe_load
-    raise NotImplementedError
-
-load_plant_config
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)

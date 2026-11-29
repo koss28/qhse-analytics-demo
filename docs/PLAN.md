@@ -2,7 +2,7 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S2** (в работе): осталось написать `load_plant_config` в `src/qhse/config.py` → `pytest` 15 passed, `ruff check .` чистый, затем отметить S2 [x]
+- Следующая сессия: **S3** (в работе): calendar.py → reference.py → shift_reports.py
 - Блокеры: нет
 - Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены
 
@@ -37,7 +37,7 @@ qhse-analytics-demo/
 
 | Группа | Таблицы | Объём за 2 года |
 | --- | --- | --- |
-| Справочники | zones, workstations (с датой карты рисков), employees, parts, defect_types | 5 · 20 · ~40 · 8 · 8 |
+| Справочники | zones, workstations (с датой карты рисков), employees, parts, defect_types | 5 · 22 · ~40 · 8 · 8 |
 | Оператор «Fin de poste» | shift_reports, defect_counts, operator_interventions, measurements | ~25 000 · ~15 000 · ~20 000 · ~60 000 |
 | Ремонты | maintenance_events (с LOTO, проверкой первой детали, связью с оператором) | ~1 500 |
 | Охрана труда | safety_events (со связью с ремонтом) | ~150 |
@@ -62,7 +62,7 @@ qhse-analytics-demo/
 
 ### W2 — фундамент и генератор
 - [x] **S1** Репозиторий: git init, репозиторий на github.com (без README) + `git remote add origin` + `git push -u origin main`, requirements.txt, pyproject.toml (ruff, pytest), README (заготовка FR/EN), .venv (Python 3.14), папки для S3–S4. (.gitignore и скелет папок готовы в S0.) → коммит `chore: initialisation du projet`
-- [ ] **S2** `config/plant.yaml` по `docs/data_model.md`: 5 участков с ответственными, 22 рабочих места (тип, операция, режим 2×8/journée, год, дата карты рисков), ~40 сотрудников (роль, смена, место по умолчанию), 8 деталей с допусками, типы брака, стоимости. Чтение через PyYAML + тест загрузки.
+- [x] **S2** `config/plant.yaml` по `docs/data_model.md`: 5 участков с ответственными, 22 рабочих места (тип, операция, режим 2×8/journée, год, дата карты рисков), ~40 сотрудников (роль, смена, место по умолчанию), 8 деталей с допусками, типы брака, стоимости. Чтение через PyYAML + тест загрузки.
 - [ ] **S3** `generate/calendar.py` (рабочие дни FR, смены), `reference.py` (справочники из конфига → CSV), `shift_reports.py` (кто, где, какая деталь, сколько произвёл, простой) → CSV.
 - [ ] **S4** `generate/quality.py`: `defect_counts` (по типам, origin_workstation, detection_stage) и `measurements` (Ø1/Ø2 нормальное распределение, σ под Cpk 1,0–1,8 по месту) → CSV.
 
