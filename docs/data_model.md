@@ -4,7 +4,7 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-11-28 (параметры: смены, стоимости; смена journee, поле schedule, 22 поста).
+Версия: 2026-12-03 (параметры production: выпуск, отсутствия, смена детали, простой, подмена операторов).
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -186,6 +186,14 @@
 | shifts.hours | start–end по смене | matin 05:00–13:00, apres_midi 13:00–21:00, journee 08:00–16:00. journee пересекается с 2×8, поэтому смена = team сотрудника, время — только запасной вариант |
 | costs.downtime_eur_per_hour | float | стоимость часа простоя станка |
 | costs.detection_stage_factor | dict | множитель к `unit_cost_eur` по месту обнаружения брака: au_poste 1 · ebavurage 1.5 · controle_final 3 · client 10 |
+| production.rate_per_hour | dict ws_type → int | деталей в час без простоя: machine 120, rectification 200, ebavurage 400… (у контроля — проверено деталей) |
+| production.net_hours_per_shift | float | 7.0 — чистое время смены (8 ч минус перерыв) |
+| production.qty_cv | float | 0.08 — разброс выпуска (коэффициент вариации) |
+| production.absence_rate | float | 0.05 — вероятность, что сотрудник отсутствует в рабочий день |
+| production.part_change_prob | float | 0.05 — вероятность смены детали на посту за смену (→ `changement_serie`) |
+| production.downtime_prob, production.downtime_mean_min | float | 0.15 и 30 — базовый простой (без ремонтов, они добавляются отдельно) |
+| production.parts_by_zone | dict zone_id → list[part_ref] | какие детали обрабатываются на участке |
+| production.backup_operator | dict team → {workstation_id: employee_id} | кто ведёт пост, если основного оператора этой смены нет (не нанят / отсутствует); в décolletage один оператор ведёт 2 станка |
 
 ---
 

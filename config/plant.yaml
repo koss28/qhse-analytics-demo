@@ -24,6 +24,35 @@ costs:
     controle_final: 3.0
     client: 10.0
 
+# Paramètres du générateur de rapports « Fin de poste » (shift_reports)
+production:
+  rate_per_hour:            # pièces par heure sans arrêt (contrôle : pièces contrôlées)
+    machine: 120
+    rectification: 200
+    ebavurage: 400
+    polissage: 150
+    sablage: 300
+    gravage: 100
+    assemblage: 60
+    controle: 150
+  net_hours_per_shift: 7.0  # 8 h moins la pause
+  qty_cv: 0.08              # dispersion de la production (écart-type / moyenne)
+  absence_rate: 0.05        # probabilité d'absence d'une personne un jour ouvré
+  part_change_prob: 0.05    # probabilité de changement de série par équipe et par poste
+  downtime_prob: 0.15       # probabilité d'un arrêt « ordinaire » (hors pannes)
+  downtime_mean_min: 30     # durée moyenne de cet arrêt, en minutes
+  parts_by_zone:
+    Z1: [AX-1042, AX-1065, GO-2010, DO-3030, VI-4016]
+    Z2: [AX-1065, PI-5012, AR-6025, BA-7040]
+    Z3: [AX-1042, GO-2010, AR-6025, BA-7040]
+    Z4: [AX-1042, AX-1065, GO-2010, DO-3030, VI-4016, PI-5012, AR-6025, BA-7040]
+    Z5: [AX-1042, AX-1065, GO-2010, DO-3030, VI-4016, PI-5012, AR-6025, BA-7040]
+  # Décolletage : un opérateur conduit 2 tours. Le remplaçant prend le poste
+  # si l'opérateur titulaire de l'équipe n'est pas là (pas encore embauché ou absent).
+  backup_operator:
+    matin: {M02: E008, M04: E009, M06: E010, M08: E011}
+    apres_midi: {M01: E021, M03: E022, M05: E023, M07: E024}
+
 # --- Référentiels -------------------------------------------------------------
 
 zones:

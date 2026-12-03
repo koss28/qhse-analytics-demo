@@ -15,7 +15,7 @@ def cfg():
 
 def test_top_level_keys(cfg):
     expected = {
-        "period", "shifts", "costs", "zones",
+        "period", "shifts", "costs", "production", "zones",
         "workstations", "employees", "parts", "defect_types",
     }
     assert expected <= set(cfg)
@@ -127,3 +127,37 @@ def test_team_matches_workstation_schedule(cfg):
             continue
         expected = "journee" if e["team"] == "journee" else "2x8"
         assert schedule[ws_id] == expected, f"{e['employee_id']} sur {ws_id}"
+
+
+def test_production_params(cfg):
+    prod = cfg["production"]
+    # Chaque type de poste utilisé a une cadence
+    used_types = {w["ws_type"] for w in cfg["workstations"]}
+    assert used_types <= set(prod["rate_per_hour"])
+    assert all(rate > 0 for rate in prod["rate_per_hour"].values())
+    # Probabilités entre 0 et 1
+    for key in ("qty_cv", "absence_rate", "part_change_prob", "downtime_prob"):
+        assert 0 <= prod[key] <= 1, key
+    assert 0 < prod["net_hours_per_shift"] <= 8
+    assert prod["downtime_mean_min"] > 0
+
+
+def test_parts_by_zone(cfg):
+    zone_ids = {z["zone_id"] for z in cfg["zones"]}
+    part_refs = {p["part_ref"] for p in cfg["parts"]}
+    assert set(cfg["production"]["parts_by_zone"]) == zone_ids
+    for zone, parts in cfg["production"]["parts_by_zone"].items():
+        assert parts, f"aucune pièce pour {zone}"
+        assert set(parts) <= part_refs, zone
+
+
+def test_backup_operator(cfg):
+    # Le remplaçant est un opérateur de la même équipe, sur un poste 2x8
+    employees = {e["employee_id"]: e for e in cfg["employees"]}
+    schedule = {w["workstation_id"]: w["schedule"] for w in cfg["workstations"]}
+    for team, mapping in cfg["production"]["backup_operator"].items():
+        assert team in cfg["shifts"]["active"]
+        for ws_id, emp_id in mapping.items():
+            assert schedule[ws_id] == "2x8", ws_id
+            assert employees[emp_id]["role"] == "operateur", emp_id
+            assert employees[emp_id]["team"] == team, emp_id

@@ -16,7 +16,7 @@ def load_plant_config(path: Path | str = DEFAULT_CONFIG_PATH) -> dict:
 
     Sortie :
         dict avec les clés de premier niveau du YAML :
-        "period", "shifts", "costs", "zones", "workstations",
+        "period", "shifts", "costs", "production", "zones", "workstations",
         "employees", "parts", "defect_types".
 
     Erreurs :
