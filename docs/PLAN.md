@@ -2,9 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S3** (в работе): calendar.py → reference.py → shift_reports.py
+- Следующая сессия: **S4**: generate/quality.py (defect_counts, measurements)
 - Блокеры: нет
-- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены
+- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml)
 
 ## Цель проекта
 К 14.02.2027: публичный репозиторий с генератором вымышленных данных завода «MicroMéca Demo»
@@ -63,7 +63,7 @@ qhse-analytics-demo/
 ### W2 — фундамент и генератор
 - [x] **S1** Репозиторий: git init, репозиторий на github.com (без README) + `git remote add origin` + `git push -u origin main`, requirements.txt, pyproject.toml (ruff, pytest), README (заготовка FR/EN), .venv (Python 3.14), папки для S3–S4. (.gitignore и скелет папок готовы в S0.) → коммит `chore: initialisation du projet`
 - [x] **S2** `config/plant.yaml` по `docs/data_model.md`: 5 участков с ответственными, 22 рабочих места (тип, операция, режим 2×8/journée, год, дата карты рисков), ~40 сотрудников (роль, смена, место по умолчанию), 8 деталей с допусками, типы брака, стоимости. Чтение через PyYAML + тест загрузки.
-- [ ] **S3** `generate/calendar.py` (рабочие дни FR, смены), `reference.py` (справочники из конфига → CSV), `shift_reports.py` (кто, где, какая деталь, сколько произвёл, простой) → CSV.
+- [x] **S3** `generate/calendar.py` (рабочие дни FR, смены), `reference.py` (справочники из конфига → CSV), `shift_reports.py` (кто, где, какая деталь, сколько произвёл, простой) → CSV.
 - [ ] **S4** `generate/quality.py`: `defect_counts` (по типам, origin_workstation, detection_stage) и `measurements` (Ø1/Ø2 нормальное распределение, σ под Cpk 1,0–1,8 по месту) → CSV.
 
 ### W3 — обслуживание, ремонты, охрана труда, сценарии
