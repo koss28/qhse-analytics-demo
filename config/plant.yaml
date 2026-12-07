@@ -53,6 +53,65 @@ production:
     matin: {M02: E008, M04: E009, M06: E010, M08: E011}
     apres_midi: {M01: E021, M03: E022, M05: E023, M07: E024}
 
+# Paramètres du générateur qualité (defect_counts, measurements) — situation « normale »,
+# les scénarios (M07, M12, contrôleur C…) sont ajoutés en S7–S8.
+quality:
+  # Proportion de pièces défectueuses détectées par l'opérateur à son poste, par ws_type
+  scrap_rate:
+    machine: 0.006
+    rectification: 0.004
+    ebavurage: 0.003
+    polissage: 0.004
+    sablage: 0.003
+    gravage: 0.005
+    assemblage: 0.008
+  # Répartition des défauts par type (poids, somme = 1), par ws_type du poste d'origine
+  defect_mix:
+    machine: {DIAM1: 0.35, DIAM2: 0.25, LONG: 0.15, BAV: 0.10, RAY: 0.05, CHOC: 0.05, AUTRE: 0.05}
+    rectification: {DIAM1: 0.45, DIAM2: 0.30, RAY: 0.15, CHOC: 0.05, AUTRE: 0.05}
+    ebavurage: {BAV: 0.50, CHOC: 0.30, RAY: 0.15, AUTRE: 0.05}
+    polissage: {RAY: 0.50, CHOC: 0.20, OXY: 0.20, AUTRE: 0.10}
+    sablage: {RAY: 0.30, CHOC: 0.30, OXY: 0.30, AUTRE: 0.10}
+    gravage: {AUTRE: 0.50, RAY: 0.30, CHOC: 0.20}
+    assemblage: {CHOC: 0.40, LONG: 0.20, RAY: 0.20, AUTRE: 0.20}
+  # Poste où l'opérateur trouve un défaut -> detection_stage (contrôle : voir controlled_zones)
+  detection_stage_by_ws_type:
+    machine: au_poste
+    rectification: au_poste
+    ebavurage: ebavurage
+    polissage: au_poste
+    sablage: au_poste
+    gravage: au_poste
+    assemblage: au_poste
+    controle: controle_final
+  # Contrôleurs : défauts « échappés » trouvés par pièce contrôlée, et d'où viennent les pièces
+  controller_find_rate: 0.002
+  controlled_zones:
+    C01: [Z1, Z2, Z3]              # contrôle en cours : pièces usinées
+    C02: [Z1, Z2, Z3, Z4, Z5]      # contrôle final : toutes les pièces
+  # Retours client : saisis par le contrôle final (C02), detection_stage = client
+  client_return_prob: 0.02         # probabilité par rapport C02
+  client_return_mean_qty: 20       # quantité retournée ~ 1 + Poisson(moyenne)
+  # Autocontrôle Ø1/Ø2 : seuls les postes listés mesurent (les autres = scénario 12).
+  # cp = capabilité potentielle, k = décentrage en fraction de la demi-tolérance (signé).
+  # Cpk = cp × (1 - |k|) : entre 1,0 et 1,8 selon le poste.
+  measurements_per_shift: 5
+  measurement_decimals: 4          # comparateur électronique, résolution 0,0001 mm
+  instrument: Comparateur électronique
+  capability:
+    M01: {cp: 1.67, k: 0.05}
+    M02: {cp: 1.67, k: -0.10}
+    M03: {cp: 1.50, k: 0.00}
+    M04: {cp: 1.50, k: 0.15}
+    M05: {cp: 1.80, k: -0.05}
+    M06: {cp: 1.80, k: 0.00}
+    M07: {cp: 1.40, k: 0.05}       # Cpk 1,33 au départ ; dérive = scénario 1
+    M08: {cp: 2.00, k: -0.10}      # machine récente : Cpk 1,80
+    M11: {cp: 1.50, k: 0.20}       # décentrée : Cp 1,50 mais Cpk 1,20 (exemple Cp ≠ Cpk)
+    M12: {cp: 1.20, k: 0.15}       # machine ancienne : Cpk ≈ 1,0 (scénario 2)
+    R01: {cp: 1.80, k: 0.10}
+    R02: {cp: 2.00, k: -0.15}
+
 # --- Référentiels -------------------------------------------------------------
 
 zones:

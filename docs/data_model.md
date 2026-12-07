@@ -4,7 +4,7 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-12-03 (параметры production: выпуск, отсутствия, смена детали, простой, подмена операторов).
+Версия: 2026-12-07 (параметры quality: брак, контроль, возвраты клиента, автоконтроль Ø1/Ø2).
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -194,6 +194,13 @@
 | production.downtime_prob, production.downtime_mean_min | float | 0.15 и 30 — базовый простой (без ремонтов, они добавляются отдельно) |
 | production.parts_by_zone | dict zone_id → list[part_ref] | какие детали обрабатываются на участке |
 | production.backup_operator | dict team → {workstation_id: employee_id} | кто ведёт пост, если основного оператора этой смены нет (не нанят / отсутствует); в décolletage один оператор ведёт 2 станка |
+| quality.scrap_rate | dict ws_type → float | доля брака, которую оператор находит на своём посту: machine 0.006, rectification 0.004… → `defect_counts` au_poste / ebavurage, Binomial(qty_produced, rate) |
+| quality.defect_mix | dict ws_type → {defect_code: вес} | какие типы брака даёт пост (сумма весов = 1) |
+| quality.detection_stage_by_ws_type | dict ws_type → enum | detection_stage по посту того, кто нашёл: ebavurage → ebavurage, controle → controle_final, остальные → au_poste |
+| quality.controller_find_rate, quality.controlled_zones | float, dict | контролёр находит «ушедший» брак: Poisson(проверено × 0.002); origin — посты зон, которые проверяет C01 (Z1–Z3) / C02 (все), в тот же день |
+| quality.client_return_prob, quality.client_return_mean_qty | float, int | возврат от клиента: 2 % отчётов C02, партия 1 + Poisson(20), detection_stage = client, origin — производство за 30 дней до |
+| quality.capability | dict workstation_id → {cp, k} | какие посты делают автоконтроль Ø1/Ø2 (остальные не измеряют) и с какой воспроизводимостью: σ = T/(6·cp), μ = центр допуска + k·T/2, Cpk = cp·(1−\|k\|) |
+| quality.measurements_per_shift, measurement_decimals, instrument | int, int, str | 5 замеров за смену, равномерно по смене; точность 0,0001 мм; «Comparateur électronique» |
 
 ---
 
