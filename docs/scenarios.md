@@ -26,7 +26,7 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
 | 7 | Nouveau fournisseur (03/02/2025, 8 semaines) : bavures (BAV) × 4 à l'ébavurage (E01, E02) | `defect_counts` BAV, origine E01/E02 | p-carte mensuelle des BAV, Pareto avant/pendant ; comparaison de proportions | 4, 8 |
 | 8 | Contrôleur C = E031 (C01, après-midi) : mesures + 0,003 mm (Ø1 et Ø2) | `measurements` des rapports de C01, auteur E031 vs E018 | comparer les deux contrôleurs sur les mêmes machines (ANOVA / t-test) ; MSA | 11 |
 | 9 | **Leurre** : le jour de la semaine n'a **aucun** effet sur les accidents | `safety_events.occurred_at` | χ² blessures par jour / jours ouvrés : doit être **non significatif** ; sinon, faux positif | 5, 7 |
-| 10 | Usure d'outil : rebut × (1 + 0,12 × équipes depuis le dernier `changement_outil`) | `operator_interventions` (changement_outil), `defect_counts` | % de rebut selon le nombre d'équipes depuis le changement ; régression (pente) | 4, 10 |
+| 10 | Usure d'outil : rebut × (1 + 0,72 × équipes depuis le dernier `changement_outil` / durée de vie de l'outil) | `operator_interventions` (changement_outil), `defect_counts` | % de rebut selon le nombre d'équipes depuis le changement ; régression (pente) | 4, 10 |
 | 11 | Intervention sans consignation (LOTO) : événements HSE du technicien × 4 | `maintenance_events.lockout_done`, `safety_events` pendant l'intervention | taux d'événements par intervention avec / sans LOTO ; risque relatif, test exact de Fisher | 7, 8 |
 | 12 | Postes sans autocontrôle (M09, M10) : défauts échappés × 3 | `defect_counts.detection_stage` (controle_final, client) par `origin_workstation_id` | part détectée tard : M09/M10 vs autres machines ; coût selon l'étape de détection | 8, coût |
 
@@ -75,8 +75,9 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
 - Une « découverte » ici est un faux positif (à discuter : tests multiples, p-hacking).
 
 ### 10. Usure d'outil
-- Sur les postes à outil (tours, fraiseuses, rectifieuses, graveur) : rebut × (1 + 0,12 × s),
-  s = équipes travaillées depuis le dernier `changement_outil` (0 l'équipe du changement).
+- Sur les postes à outil (tours, fraiseuses, rectifieuses, graveur) : rebut × (1 + 0,72 × s / L),
+  s = équipes travaillées depuis le dernier `changement_outil` (0 l'équipe du changement),
+  L = durée de vie moyenne de l'outil du poste. Machines (L = 6) : + 12 % par équipe.
 - Durée de vie moyenne d'un outil : 6 équipes (machines), 12 (rectifieuses), 40 (graveur).
 
 ### 11. Sans consignation (LOTO)
@@ -97,15 +98,15 @@ Calculées par `qhse.generate.checks.scenario_indicators` sur les données de `p
 | 1 | M07 : % DIAM1, 14 jours avant casse vs reste | 1,188 | 0,325 | % | < 0,0001 | détecté ✓ |
 | 2 | M12 : % rebut vs autres machines | 1,675 | 0,848 | % | < 0,0001 | détecté ✓ |
 | 2 | M12 : pannes vs médiane des autres machines | 93 | 48 | pannes | 0,0001 | détecté ✓ |
-| 3 | Fatigue : % des événements dans les 2 dernières heures | 36,735 | 25 | % | 0,0011 | détecté ✓ |
-| 4 | Blessures / 1000 h : fenêtre panne (+24 h) vs préventif | 3,266 | 1,024 | /1000 h | 0,0009 | détecté ✓ |
+| 3 | Fatigue : % des événements dans les 2 dernières heures | 36,986 | 25 | % | 0,0009 | détecté ✓ |
+| 4 | Blessures / 1000 h : fenêtre panne (+24 h) vs préventif | 3,175 | 1,024 | /1000 h | 0,0013 | détecté ✓ |
 | 5 | E041 : % rebut, 4 premières semaines vs autres sur M07 | 2,489 | 0,908 | % | < 0,0001 | détecté ✓ |
-| 6 | % rebut : 3 derniers jours ouvrés vs autres jours | 0,943 | 0,73 | % | < 0,0001 | détecté ✓ |
+| 6 | % rebut : 3 derniers jours ouvrés vs autres jours | 0,887 | 0,687 | % | < 0,0001 | détecté ✓ |
 | 7 | % BAV à l'ébavurage : nouveau fournisseur vs avant | 0,622 | 0,162 | % | < 0,0001 | détecté ✓ |
 | 8 | Écart Ø1 au nominal (C01) : E031 vs autre contrôleur | 2,771 | -0,258 | µm | < 0,0001 | détecté ✓ |
-| 9 | Leurre : blessures par jour de la semaine (max / min par jour ouvré) | 0,265 | 0,153 | /jour | 0,4235 | non détecté ✓ |
+| 9 | Leurre : blessures par jour de la semaine (max / min par jour ouvré) | 0,275 | 0,143 | /jour | 0,3366 | non détecté ✓ |
 | 10 | % rebut : 0 vs 8 équipes depuis le changement d'outil (pente > 0) | 1,217 | 0,618 | % | < 0,0001 | détecté ✓ |
 | 11 | Événements HSE par intervention : sans vs avec consignation | 0,076 | 0,032 | /intervention | 0,0163 | détecté ✓ |
-| 12 | % des défauts détectés tard : M09/M10 vs autres machines | 7,662 | 2,811 | % | < 0,0001 | détecté ✓ |
+| 12 | % des défauts détectés tard : M09/M10 vs autres machines | 8,165 | 3,167 | % | < 0,0001 | détecté ✓ |
 
 Pourquoi la graine 43 : avec ~200 événements HSE, la graine 42 donnait un faux positif sur le leurre (n° 9, p = 0,003) et manquait la fatigue (n° 3, p = 0,25) ; la graine 49 manquait le n° 4. Les effets existent dans le générateur quelle que soit la graine ; la graine publiée est celle où l'échantillon les montre tous (et ne montre pas le leurre). À dire honnêtement dans le guide.

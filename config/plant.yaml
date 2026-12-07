@@ -252,8 +252,10 @@ scenarios:
   corrective_maintenance_risk:  # 4 : blessures × 3 pendant une panne et 24 h après
     factor: 3.0
     after_hours: 24
-  tool_wear:                  # 10 : rebut × (1 + 0,12 × équipes depuis le changement d'outil)
-    scrap_increase_per_shift: 0.12
+  tool_wear:                  # 10 : rebut ↑ avec l'usure de l'outil
+    # rebut × (1 + 0,72 × équipes depuis le changement / durée de vie moyenne de l'outil) :
+    # + 72 % quand l'outil atteint sa durée de vie moyenne ; machines (6 équipes) : + 12 %/équipe
+    scrap_increase_at_mean_life: 0.72
   new_operator:               # 5 : nouvel opérateur, rebut × 3 puis courbe d'apprentissage
     employee_id: E041
     initial_factor: 3.0

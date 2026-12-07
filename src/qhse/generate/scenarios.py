@@ -20,7 +20,7 @@ Scénarios de ce module (numéros de docs/PLAN.md) :
     2  M12 : machine ancienne, pannes 2 × plus fréquentes, rebut × 2.
     3  Fatigue : micro-blessures et presqu'accidents × 1,8 dans les 2 dernières heures.
     4  Maintenance corrective : blessures × 3 pendant une panne et 24 h après.
-    10 Usure d'outil : rebut × (1 + pente × équipes depuis le changement d'outil).
+    10 Usure d'outil : rebut × (1 + k × équipes depuis le changement / durée de vie de l'outil).
     5  Nouvel opérateur : rebut × 3 pendant 4 semaines, puis courbe d'apprentissage.
     6  Fin de mois : rebut + 30 % les 3 derniers jours ouvrés.
     7  Nouveau fournisseur : bavures × 4 à l'ébavurage pendant 8 semaines (mois 14).
@@ -218,17 +218,27 @@ def tool_wear_factors(
     shift_reports: pd.DataFrame,
     interventions: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Rebut × (1 + scrap_increase_per_shift × équipes depuis le changement d'outil).
+    """Rebut × (1 + k × équipes depuis le changement d'outil / durée de vie moyenne de l'outil).
+
+    k = scrap_increase_at_mean_life : hausse du rebut quand l'outil atteint sa durée de vie
+    moyenne. Diviser par la durée de vie rend l'usure comparable entre postes : un outil
+    de graveur (40 équipes) s'use 7 fois plus lentement qu'une plaquette de tour (6 équipes).
 
     Postes concernés : ceux dont le ws_type a une durée de vie d'outil (interventions).
     Sortie : DataFrame SCRAP_FACTOR_COLUMNS, defect_code = "*".
+
+    Exemple : k = 0,72, tour (6 équipes), 3 équipes après le changement -> × 1,36.
     """
-    slope = cfg["scenarios"]["tool_wear"]["scrap_increase_per_shift"]
-    tooled_types = set(cfg["interventions"]["tool_life_shifts"])
-    ws_ids = [w["workstation_id"] for w in cfg["workstations"] if w["ws_type"] in tooled_types]
+    k = cfg["scenarios"]["tool_wear"]["scrap_increase_at_mean_life"]
+    life = cfg["interventions"]["tool_life_shifts"]
+    ws_type = {w["workstation_id"]: w["ws_type"] for w in cfg["workstations"]}
+    ws_ids = [ws for ws, t in ws_type.items() if t in life]
     since = shifts_since_tool_change(shift_reports, interventions, ws_ids)
+    mean_life = shift_reports.set_index("report_id").loc[since.index, "workstation_id"].map(
+        lambda ws: life[ws_type[ws]]
+    )
     return pd.DataFrame({"report_id": since.index, "defect_code": "*",
-                         "factor": 1 + slope * since.to_numpy()})
+                         "factor": 1 + k * since.to_numpy() / mean_life.to_numpy()})
 
 
 # --- Scénario 3 : fatigue en fin d'équipe -------------------------------------
