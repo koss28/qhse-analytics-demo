@@ -105,3 +105,15 @@ def test_tolerance_vs_process():
     assert machine.marker.color == plots.PRIMARY and tol.marker.color == plots.MUTED
     assert mean.x[0] == 3
     assert {s.line.color for s in fig.layout.shapes} == {plots.CRITICAL}
+
+
+def test_dumbbell():
+    fig = plots.dumbbell(["M12", "M04"], [1.0, 1.2], [1.2, 1.5], "Cpk", "Cp", "indice")
+    connectors = [t for t in fig.data if t.mode == "lines"]
+    start, end = [t for t in fig.data if t.mode == "markers"]
+    assert len(connectors) == 2 and all(t.line.color == plots.MUTED for t in connectors)
+    assert list(connectors[0].x) == [1.0, 1.2]
+    assert (start.name, start.marker.color) == ("Cpk", plots.COMPARISON)
+    assert (end.name, end.marker.color) == ("Cp", plots.PRIMARY)
+    assert list(fig.layout.yaxis.categoryarray) == ["M04", "M12"]  # premier en haut
+    assert fig.layout.showlegend

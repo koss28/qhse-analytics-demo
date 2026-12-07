@@ -254,6 +254,43 @@ def tolerance_vs_process(
     return fig
 
 
+def dumbbell(
+    labels: Sequence[str],
+    start: Sequence[float],
+    end: Sequence[float],
+    start_name: str,
+    end_name: str,
+    x_title: str = "",
+    height: int | None = None,
+) -> go.Figure:
+    """« Haltères » : pour chaque ligne, deux points reliés (ex. Cpk -> Cp d'une machine).
+
+    Pourquoi : la longueur du trait montre l'écart entre deux indicateurs de la même chose,
+    ici ce qu'on gagnerait en recentrant (de Cpk à Cp). Une ligne par catégorie, dans l'ordre
+    donné (le premier en haut).
+
+    Règles : point de départ en COMPARISON, point d'arrivée en PRIMARY, trait gris ;
+    légende (2 séries) ; 28 px par ligne.
+
+    Exemple : dumbbell(machines, cpk, cp, "Cpk (actuel)", "Cp (si centré)", "indice")
+    """
+    labels = list(labels)
+    fig = go.Figure()
+    for label, a, b in zip(labels, start, end):
+        fig.add_trace(go.Scatter(x=[a, b], y=[label, label], mode="lines", showlegend=False,
+                                 line=dict(color=MUTED, width=LINE_WIDTH), hoverinfo="skip"))
+    for values, name, color in ((start, start_name, COMPARISON), (end, end_name, PRIMARY)):
+        fig.add_trace(go.Scatter(
+            x=list(values), y=labels, mode="markers", name=name,
+            marker=dict(size=10, color=color, line=dict(color=SURFACE, width=2)),
+            hovertemplate="%{y} : %{x:.2f}<extra>" + name + "</extra>",
+        ))
+    fig = style_figure(fig, x_title, "", height or max(180, 28 * len(labels) + 60), legend=True)
+    fig.update_yaxes(showgrid=False, categoryorder="array", categoryarray=labels[::-1])
+    fig.update_xaxes(showgrid=True, gridcolor=GRID)
+    return fig
+
+
 def line_chart(
     x: Sequence,
     series: dict[str, Sequence[float]],

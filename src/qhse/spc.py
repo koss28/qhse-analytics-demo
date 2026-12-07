@@ -1,6 +1,6 @@
 """Maîtrise statistique des procédés (MSP / SPC) : capabilité, puis cartes de contrôle.
 
-Chapitre 2 : capabilité Cp / Cpk (ce module). Chapitre 4 : cartes X̄/R (à venir).
+Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk (ce module). Chapitre 4 : cartes X̄/R (à venir).
 
 Conventions retenues dans le guide (usages courants de l'industrie, pas des paramètres du
 modèle de données) : un poste est « capable » si Cpk ≥ 1,33 ; en dessous de 1,0, il produit
@@ -9,8 +9,13 @@ forcément du rebut, même parfaitement réglé.
 
 import math
 
+import pandas as pd
+
 CPK_TARGET = 1.33   # exigence client courante (automobile, micromécanique)
 CPK_MINIMUM = 1.0   # limites de tolérance à ± 3σ : ~ 2 700 ppm si centré
+# Pp / Cp sous ce seuil : la dispersion sur la période dépasse nettement celle d'une équipe
+# (σ globale > σ intra de plus de ~ 10 %) -> procédé « instable », à suivre en carte de contrôle
+STABILITY_RATIO = 0.9
 
 
 def capability_indices(mean: float, sigma: float, low: float | None,
@@ -70,3 +75,81 @@ def diagnose(cp: float, cpk: float, target: float = CPK_TARGET) -> str:
     if not math.isnan(cp) and cp >= target:
         return "recentrer"
     return "reduire_sigma"
+
+
+# --- Capabilité sur des mesures réelles ---------------------------------------------------
+
+# Constante d2 : espérance de l'étendue R d'un sous-groupe de n pièces d'une loi normale
+# d'écart-type 1. Donc σ ≈ R̄ / d2. Valeurs des tables MSP (à vérifier avec Pillet en S23).
+D2 = {2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534, 7: 2.704, 8: 2.847, 9: 2.970,
+      10: 3.078}
+
+
+def within_subgroup_sigma(values: pd.Series, subgroups: pd.Series) -> float:
+    """σ « court terme » : la dispersion À L'INTÉRIEUR des sous-groupes (σ = R̄ / d2).
+
+    Idée : 5 pièces mesurées dans la même équipe sont faites dans les mêmes conditions ;
+    leur étendue R ne contient que la dispersion propre de la machine, pas les dérives ni les
+    réglages qui changent d'une équipe à l'autre.
+
+    Étapes :
+      A. pour chaque sous-groupe : étendue R = max − min et taille n ;
+      B. R / d2(n) estime σ (d2 dépend de n, table D2) ;
+      C. moyenne sur les sous-groupes (si tous ont la même taille, c'est exactement R̄ / d2).
+    Sous-groupes de taille 1 ou > 10 ignorés (pas de d2).
+
+    Entrée : valeurs et identifiant de sous-groupe (même index).
+    Sortie : σ intra, NaN si aucun sous-groupe utilisable.
+    Exemple : sous-groupes [1, 3] et [2, 2] -> (2/1,128 + 0/1,128) / 2 = 0,887
+    """
+    grouped = pd.DataFrame({"x": values, "g": subgroups}).dropna().groupby("g")["x"]
+    stats = pd.DataFrame({"r": grouped.max() - grouped.min(), "n": grouped.size()})
+    stats = stats[stats["n"].isin(list(D2))]
+    if stats.empty:
+        return float("nan")
+    return float((stats["r"] / stats["n"].map(D2)).mean())
+
+
+def capability(values: pd.Series, subgroups: pd.Series, low: float | None,
+               high: float | None) -> dict[str, float]:
+    """Capabilité d'un procédé à partir de ses mesures : Cp/Cpk ET Pp/Ppk.
+
+    Règles :
+      - Cp, Cpk : σ intra-sous-groupe (within_subgroup_sigma) = ce que la machine SAIT faire ;
+      - Pp, Ppk : σ globale (toutes les mesures, n − 1) = ce qu'elle a VRAIMENT fait sur la
+        période, dérives et réglages compris ;
+      - Pp ≈ Cp : procédé stable ; Pp nettement < Cp : la moyenne bouge d'un sous-groupe à
+        l'autre (dérive, usure, réglages) -> cartes de contrôle (chapitre 4).
+
+    Entrée : mesures, sous-groupe de chaque mesure, limites de tolérance.
+    Sortie : {"n", "mean", "sigma_within", "sigma_overall", "cp", "cpk", "pp", "ppk"}.
+    """
+    x = pd.Series(values, dtype=float)
+    mean, overall = float(x.mean()), float(x.std(ddof=1))
+    within = within_subgroup_sigma(x, pd.Series(subgroups, index=x.index))
+    short = capability_indices(mean, within, low, high)
+    long = capability_indices(mean, overall, low, high)
+    return {"n": int(x.notna().sum()), "mean": mean, "sigma_within": within,
+            "sigma_overall": overall, "cp": short["cp"], "cpk": short["cpk"],
+            "pp": long["cp"], "ppk": long["cpk"]}
+
+
+def capability_table(df: pd.DataFrame, value_col: str, group_cols: list[str],
+                     subgroup_col: str, low: float | None,
+                     high: float | None) -> pd.DataFrame:
+    """capability() pour chaque groupe (machine, ou machine × pièce), avec verdict et action.
+
+    Sortie : une ligne par groupe : n, mean, sigma_within, sigma_overall, cp, cpk, pp, ppk,
+    verdict (capability_verdict(cpk)), action (diagnose(cp, cpk)), stable (Pp / Cp ≥
+    STABILITY_RATIO) ; triée par Cpk croissant (les postes à traiter d'abord en haut).
+    Exemple : capability_table(mesures, "d1_pos", ["origin_workstation_id"], "report_id", -1, 1)
+    """
+    rows = []
+    for key, g in df.groupby(group_cols):
+        key = key if isinstance(key, tuple) else (key,)
+        cap = capability(g[value_col], g[subgroup_col], low, high)
+        rows.append({**dict(zip(group_cols, key)), **cap,
+                     "verdict": capability_verdict(cap["cpk"]),
+                     "action": diagnose(cap["cp"], cap["cpk"]),
+                     "stable": bool(cap["pp"] >= STABILITY_RATIO * cap["cp"])})
+    return pd.DataFrame(rows).sort_values("cpk").reset_index(drop=True)

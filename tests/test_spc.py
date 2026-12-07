@@ -2,9 +2,20 @@
 
 import math
 
+import numpy as np
+import pandas as pd
 import pytest
 
-from qhse.spc import CPK_TARGET, capability_indices, capability_verdict, diagnose
+from qhse.spc import (
+    CPK_TARGET,
+    D2,
+    capability,
+    capability_indices,
+    capability_table,
+    capability_verdict,
+    diagnose,
+    within_subgroup_sigma,
+)
 
 
 def test_capability_indices_off_center():
@@ -55,3 +66,74 @@ def test_diagnose():
     assert diagnose(1.6, 0.9) == "recentrer"
     assert diagnose(1.0, 0.8) == "reduire_sigma"
     assert diagnose(math.nan, 0.8) == "reduire_sigma"  # tolérance unilatérale
+
+
+# --- σ intra-sous-groupe et capabilité sur mesures --------------------------------------------
+
+
+def test_within_subgroup_sigma_example():
+    # Exemple du docstring : étendues 2 et 0, n = 2 -> R̄ / d2 = 1 / 1,128
+    values = pd.Series([1, 3, 2, 2])
+    groups = pd.Series(["a", "a", "b", "b"])
+    assert within_subgroup_sigma(values, groups) == pytest.approx(1 / D2[2])
+
+
+def test_within_subgroup_sigma_ignores_unusable_groups():
+    # un sous-groupe de taille 1 n'a pas d'étendue : ignoré ; aucun utilisable -> NaN
+    assert within_subgroup_sigma(pd.Series([1, 3, 9]), pd.Series([1, 1, 2])) == pytest.approx(
+        2 / D2[2])
+    assert np.isnan(within_subgroup_sigma(pd.Series([1.0]), pd.Series([1])))
+
+
+def test_within_sigma_estimates_true_sigma():
+    # 2 000 sous-groupes de 5 pièces, σ vrai = 2 -> R̄ / d2 retrouve 2 à ±3 %
+    rng = np.random.default_rng(42)
+    values = pd.Series(rng.normal(0, 2, 10_000))
+    groups = pd.Series(np.repeat(np.arange(2_000), 5))
+    assert within_subgroup_sigma(values, groups) == pytest.approx(2, rel=0.03)
+
+
+def _drifting(seed=42, drift=0.0):
+    """200 équipes de 5 pièces, σ = 0,2 ; la moyenne de chaque équipe bouge de ± drift."""
+    rng = np.random.default_rng(seed)
+    shift = np.repeat(rng.normal(0, drift, 200), 5) if drift else 0
+    return pd.Series(rng.normal(0, 0.2, 1_000) + shift), pd.Series(np.repeat(np.arange(200), 5))
+
+
+def test_capability_stable_process_has_pp_close_to_cp():
+    values, groups = _drifting()
+    cap = capability(values, groups, -1, 1)
+    assert cap["n"] == 1_000
+    assert cap["cp"] == pytest.approx(1 / 0.6, rel=0.05)
+    assert cap["pp"] == pytest.approx(cap["cp"], rel=0.05)
+
+
+def test_capability_drift_lowers_pp_not_cp():
+    values, groups = _drifting(drift=0.2)
+    cap = capability(values, groups, -1, 1)
+    assert cap["cp"] == pytest.approx(1 / 0.6, rel=0.05)  # la machine sait toujours faire
+    assert cap["pp"] < 0.8 * cap["cp"]  # mais sur la période elle a bougé
+
+
+def test_capability_table_flags_and_sorting():
+    stable_v, groups = _drifting()
+    drift_v, _ = _drifting(seed=7, drift=0.2)
+    df = pd.concat([
+        pd.DataFrame({"machine": "A", "x": stable_v + 0.5, "sg": groups}),  # décentrée
+        pd.DataFrame({"machine": "B", "x": stable_v, "sg": groups}),
+        pd.DataFrame({"machine": "C", "x": drift_v, "sg": groups + 1_000}),
+    ])
+    table = capability_table(df, "x", ["machine"], "sg", -1, 1).set_index("machine")
+    assert list(table.index)[0] == "A"  # Cpk le plus faible en haut
+    assert table.loc["A", "action"] == "recentrer"
+    assert table.loc["B", "verdict"] == "capable" and table.loc["B", "action"] == "ok"
+    assert bool(table.loc["B", "stable"]) and not bool(table.loc["C", "stable"])
+    assert {"cp", "cpk", "pp", "ppk", "sigma_within", "sigma_overall"} <= set(table.columns)
+
+
+def test_capability_table_two_group_columns():
+    values, groups = _drifting()
+    df = pd.DataFrame({"m": "A", "piece": np.where(groups < 100, "P1", "P2"), "x": values,
+                       "sg": groups})
+    table = capability_table(df, "x", ["m", "piece"], "sg", -1, 1)
+    assert sorted(table["piece"]) == ["P1", "P2"] and set(table["m"]) == {"A"}
