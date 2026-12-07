@@ -6,7 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from qhse.metrics import expected_out_of_tolerance_pct, out_of_tolerance_pct, summary_stats
+from qhse.metrics import (
+    expected_out_of_tolerance_pct,
+    group_dispersion,
+    out_of_tolerance_pct,
+    scrap_rate_pct,
+    summary_stats,
+)
 
 
 def test_summary_stats():
@@ -46,3 +52,32 @@ def test_observed_converges_to_expected():
     assert out_of_tolerance_pct(x, -10, 10) == pytest.approx(
         expected_out_of_tolerance_pct(1.0, 4.0, -10, 10), abs=0.1
     )
+
+
+# --- Par groupe et sur les données ------------------------------------------------------
+
+
+def test_group_dispersion():
+    df = pd.DataFrame({"g": ["a"] * 4 + ["b"] * 3, "x": [-2, 0, 0, 2, 0.5, 0.5, 3.0]})
+    out = group_dispersion(df, "x", "g", -1, 1)
+    assert list(out.index) == ["a", "b"]
+    assert out.loc["a", "n"] == 4 and out.loc["a", "mean"] == 0
+    assert out.loc["a", "out_pct"] == 50.0
+    assert out.loc["b", "out_pct"] == pytest.approx(100 / 3)
+    assert out.loc["a", "expected_pct"] == pytest.approx(
+        expected_out_of_tolerance_pct(0, out.loc["a", "std"], -1, 1))
+
+
+def test_group_dispersion_constant_group():
+    out = group_dispersion(pd.DataFrame({"g": ["a", "a"], "x": [0.0, 0.0]}), "x", "g", -1, 1)
+    assert math.isnan(out.loc["a", "expected_pct"])
+
+
+def test_scrap_rate_pct_matches_sql_query(one_year_db, one_year_tables):
+    from qhse.queries import run_query
+
+    rate = scrap_rate_pct(one_year_tables["shift_reports"], one_year_tables["defect_counts"])
+    sql = run_query("01", one_year_db[0]).set_index("workstation_id")["scrap_pct"]
+    assert not rate.index.str.startswith("C").any()
+    for ws, value in sql.items():
+        assert rate[ws] == pytest.approx(value, abs=1e-3)
