@@ -9,13 +9,23 @@ import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_measurements
 from qhse import plots
 from qhse.metrics import expected_out_of_tolerance_pct, out_of_tolerance_pct
 from qhse.simulation import simulate_normal
-from qhse.spc import CPK_MINIMUM, CPK_TARGET, capability_indices, capability_verdict, diagnose
+from qhse.spc import (
+    CPK_MINIMUM,
+    CPK_TARGET,
+    capability_indices,
+    capability_table,
+    capability_verdict,
+    diagnose,
+)
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     page_setup,
@@ -27,6 +37,26 @@ from ui import (
 
 CHAPTER = get_chapter(2)
 N_PARTS = 1000
+
+
+@st.cache_data(show_spinner=False)
+def machine_capability(column: str) -> pd.DataFrame:
+    """Cp, Cpk, Pp, Ppk de chaque machine (autocontrôle, sous-groupe = rapport d'équipe)."""
+    return capability_table(_autocontrol(), column, ["origin_workstation_id"], "report_id",
+                            -1, 1)
+
+
+@st.cache_data(show_spinner=False)
+def part_capability(column: str) -> pd.DataFrame:
+    """Même calcul, machine × pièce."""
+    return capability_table(_autocontrol(), column, ["origin_workstation_id", "part_ref"],
+                            "report_id", -1, 1)
+
+
+def _autocontrol() -> pd.DataFrame:
+    """Mesures de l'opérateur sur sa propre machine (le contrôleur mélange les machines)."""
+    m = load_measurements()
+    return m[m["measured_by_ws"] == m["origin_workstation_id"]]
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
 chapter_header(CHAPTER)
@@ -125,7 +155,85 @@ st.caption(f"Repères du guide : ≥ {fr(CPK_TARGET, 2)} capable · entre {fr(CP
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : le Cpk de chaque machine et de chaque pièce de l'atelier, "
-        "et ce qu'il faut régler en premier sur chacune.")
+st.markdown(
+    "Données : l'**autocontrôle** des 12 machines sur 2 ans. Un **sous-groupe** = les 5 pièces "
+    "mesurées par l'opérateur pendant une équipe. Les cotes sont exprimées en position dans la "
+    "tolérance (comme au chapitre 1) : Cp et Cpk ne dépendent pas de l'unité."
+)
+dimension = st.radio("Cote", ["d1", "d2"], horizontal=True,
+                     format_func=lambda d: f"Diamètre {d[1]}")
+caps = machine_capability(f"{dimension}_pos")
+
+# A. De Cpk (aujourd'hui) à Cp (si la machine était centrée), machine par machine
+st.markdown(f"**Cpk actuel et Cp (Cpk si centrée)**, objectif {fr(CPK_TARGET, 2)}")
+fig = plots.dumbbell(caps["origin_workstation_id"], caps["cpk"], caps["cp"],
+                     "Cpk (actuel)", "Cp (si centrée)", "indice de capabilité")
+plots.add_center(fig, CPK_TARGET, f"Objectif {fr(CPK_TARGET, 2)}")
+show_chart(fig)
+
+ACTIONS = {"ok": "—", "recentrer": "🎯 recentrer", "reduire_sigma": "⛔ réduire σ"}
+VERDICTS = {"capable": "✅ capable", "limite": "⚠️ limite", "non capable": "⛔ non capable"}
+st.dataframe(
+    caps.assign(verdict=caps["verdict"].map(VERDICTS), action=caps["action"].map(ACTIONS),
+                stable=caps["stable"].map({True: "oui", False: "⚠️ non"}))
+    [["origin_workstation_id", "cp", "cpk", "pp", "ppk", "verdict", "action", "stable"]]
+    .rename(columns={"origin_workstation_id": "machine", "cp": "Cp", "cpk": "Cpk",
+                     "pp": "Pp", "ppk": "Ppk", "stable": "stable (Pp ≈ Cp)"}),
+    hide_index=True,
+    column_config={c: st.column_config.NumberColumn(format="%.2f")
+                   for c in ["Cp", "Cpk", "Pp", "Ppk"]},
+)
+
+# B. Conclusion calculée : qui recentrer, qui réduire σ
+def _names(mask) -> str:
+    names = list(caps.loc[mask, "origin_workstation_id"])
+    return ", ".join(names) if names else "aucune"
+
+
+to_center = caps["action"] == "recentrer"
+to_reduce = caps["action"] == "reduire_sigma"
+st.markdown(
+    f"**Conclusion ({dimension}).** {int((caps['verdict'] == 'capable').sum())} machines sur "
+    f"{len(caps)} sont capables. **À recentrer** (assez précises, mal visées) : "
+    f"{_names(to_center)} — un réglage suffit. **À rendre plus précises** (même centrées, "
+    f"elles resteraient sous l'objectif) : {_names(to_reduce)}."
+)
+
+# C. Cp contre Pp : la machine est-elle stable dans le temps ?
+st.markdown("##### Cp ou Pp : ce que la machine sait faire, ce qu'elle a fait")
+st.markdown(
+    "**Cp** utilise la dispersion *à l'intérieur* d'une équipe (σ = R̄ / d2, voir la formule "
+    "ci-dessous) : ce que la machine sait faire. **Pp** utilise la dispersion de *toutes* les "
+    "pièces sur deux ans : ce qu'elle a vraiment fait, dérives et réglages compris. "
+    "Si Pp est nettement plus petit que Cp, la machine **bouge** d'une équipe à l'autre."
+)
+st.latex(r"\sigma_{intra} = \frac{\bar{R}}{d_2}\ (d_2 = 2{,}326\ \text{pour } n = 5)"
+         r"\qquad P_p = \frac{LT_{sup} - LT_{inf}}{6\,\sigma_{globale}}")
+unstable = caps[~caps["stable"]]
+for row in unstable.itertuples():
+    st.info(f"**{row.origin_workstation_id} n'est pas stable** : Cp = {fr(row.cp, 2)} mais "
+            f"Pp = {fr(row.pp, 2)}. Sa dispersion sur deux ans dépasse celle d'une équipe : "
+            "la moyenne se déplace par moments. Le recentrer une fois ne suffira pas ; il faut "
+            "savoir **quand** elle bouge : c'est le rôle des cartes de contrôle (chapitre 4).")
+if unstable.empty:
+    st.caption("Sur cette cote, toutes les machines ont Pp ≈ Cp : pas de dérive visible.")
+
+with st.expander("Détail par machine et par pièce"):
+    st.dataframe(
+        part_capability(f"{dimension}_pos")[["origin_workstation_id", "part_ref", "n", "cp",
+                                             "cpk", "verdict"]]
+        .rename(columns={"origin_workstation_id": "machine", "part_ref": "pièce",
+                         "n": "mesures", "cp": "Cp", "cpk": "Cpk"}),
+        hide_index=True,
+        column_config={c: st.column_config.NumberColumn(format="%.2f") for c in ["Cp", "Cpk"]},
+    )
+    st.caption("Une machine fait plusieurs pièces : son Cpk global mélange des cotes différentes. "
+               "Le détail par pièce dit sur laquelle agir.")
+data_note()
+common_mistake(
+    "Annoncer au client un « Cpk » calculé avec l'écart-type de toutes les pièces : c'est un "
+    "**Ppk**. Les deux se valent seulement si la machine est stable ; sinon le Cpk affiché est "
+    "trop optimiste ou trop pessimiste selon la formule choisie. Toujours dire lequel."
+)
 
 footer(CHAPTER)

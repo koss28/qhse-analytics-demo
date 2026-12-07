@@ -155,3 +155,17 @@ def test_chapter2_too_much_dispersion():
     at.slider[0].set_value(4.5).run()
     assert "Réduire la dispersion" in at.error[0].value
     assert "non capable" in _metric(at, "Verdict")
+
+
+def test_chapter2_application_block():
+    at = run_page(get_chapter(2).path)
+    conclusion = next(m.value for m in at.markdown if m.value.startswith("**Conclusion (d1)"))
+    to_center, to_reduce = conclusion.split("À rendre plus précises")
+    assert "M04" in to_center and "M11" in to_center  # bien précises, mal visées
+    assert "M12" in to_reduce  # trop dispersée, même centrée
+    assert any("M07 n'est pas stable" in i.value for i in at.info)  # Pp < Cp : dérive
+    table = next(d.value for d in at.dataframe if "machine" in d.value.columns)
+    assert len(table) == 12 and table.iloc[0]["machine"] == "M12"  # pire Cpk en haut
+    at.radio[0].set_value("d2").run()
+    assert not at.exception
+    assert any(m.value.startswith("**Conclusion (d2)") for m in at.markdown)
