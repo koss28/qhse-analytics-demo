@@ -79,3 +79,19 @@ def test_never_two_y_axes():
     for fig in figs:
         assert "yaxis2" not in fig.layout.to_plotly_json()
         assert all(getattr(t, "yaxis", None) in (None, "y") for t in fig.data)
+
+
+def test_histogram_panels_same_bins_and_shared_axis():
+    rng = np.random.default_rng(1)
+    fig = plots.histogram_panels({"A": rng.normal(0, 2, 50), "B": rng.normal(0, 5, 50)},
+                                 "écart (µm)", (-20, 20), 1.0)
+    assert len(fig.data) == 2
+    assert [t.marker.color for t in fig.data] == plots.SERIES[:2]
+    assert fig.data[0].xbins.size == fig.data[1].xbins.size == 1.0
+    assert [a.text for a in fig.layout.annotations] == ["A", "B"]
+    assert fig.layout.showlegend is False
+    assert list(fig.layout.xaxis.range) == [-20, 20]
+    plots.add_limits(fig, -10, 10)  # les limites traversent les deux panneaux
+    assert len(fig.layout.shapes) == 4
+    with pytest.raises(ValueError):
+        plots.histogram_panels({k: [0] for k in "abcd"}, "x", (0, 1), 1)

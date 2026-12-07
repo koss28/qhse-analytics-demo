@@ -18,6 +18,7 @@ from collections.abc import Sequence
 
 import numpy as np
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # --- A. Palette (palette de référence, mode clair, fond blanc) ---------------------------
 
@@ -164,6 +165,47 @@ def histogram(
         hovertemplate="%{x}<br>%{y} " + name + "<extra></extra>",
     ))
     return style_figure(fig, x_title, name, height)
+
+
+def histogram_panels(
+    groups: dict[str, Sequence[float] | np.ndarray],
+    x_title: str,
+    x_range: tuple[float, float],
+    bin_size: float,
+    height_per_panel: int = 170,
+) -> go.Figure:
+    """Histogrammes empilés (un panneau par groupe) sur le MÊME axe x et les MÊMES classes.
+
+    Pourquoi : pour comparer deux machines, superposer deux histogrammes les cache l'un
+    derrière l'autre ; deux panneaux alignés montrent tout de suite laquelle est plus large.
+
+    Règles :
+      - au plus MAX_SERIES groupes, couleurs dans l'ordre fixe SERIES ;
+      - classes identiques (début x_range[0], largeur bin_size) : hauteurs comparables ;
+      - le nom de chaque groupe est écrit au-dessus de son panneau (pas de légende) ;
+      - les lignes ajoutées ensuite (add_limits, add_center) traversent tous les panneaux.
+
+    Entrée : {nom: valeurs}, titre de l'axe x, étendue de x, largeur de classe, hauteur.
+    Exemple : histogram_panels({"Tour A": a, "Tour B": b}, "écart (µm)", (-20, 20), 1)
+    """
+    if len(groups) > MAX_SERIES:
+        raise ValueError(f"{len(groups)} groupes : au plus {MAX_SERIES} par graphique")
+    names = list(groups)
+    fig = make_subplots(rows=len(names), cols=1, shared_xaxes=True, vertical_spacing=0.12,
+                        subplot_titles=names)
+    for row, (name, color) in enumerate(zip(names, SERIES), start=1):
+        fig.add_trace(go.Histogram(
+            x=np.asarray(groups[name]), name=name, showlegend=False,
+            xbins=dict(start=x_range[0], end=x_range[1], size=bin_size),
+            marker=dict(color=color, line=dict(color=SURFACE, width=1)),
+            hovertemplate="%{x}<br>%{y} pièces<extra>" + name + "</extra>",
+        ), row=row, col=1)
+    fig = style_figure(fig, "", "", height_per_panel * len(names) + 40, legend=False)
+    fig.update_xaxes(range=list(x_range))
+    fig.update_xaxes(title=dict(text=x_title, font_color=TEXT_SECONDARY), row=len(names), col=1)
+    for annotation in fig.layout.annotations:  # titres des panneaux : encre, pas couleur
+        annotation.update(font=dict(color=TEXT, size=13), x=0, xanchor="left")
+    return fig
 
 
 def line_chart(
