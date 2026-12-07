@@ -2,9 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S9**: pytest генератора (большая часть уже есть — 173 теста), проверки целостности
-- Блокеры: решение по seed публикуемых данных (42 даёт ложную закономерность в сценарии 9 и не находит 3) — см. DEVLOG 07.12 S8
-- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 52 700 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 57 500 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 190, safety_events ≈ 173 (со сценариями); вся цепочка — `pipeline.generate_all(cfg, seed, with_scenarios)`, сценарии = модификаторы генераторов (scenarios.py); в S8 проверить пирамиду Бёрда на seed 42 (сейчас 19 accident_arret из 139 — редкий хвост, в среднем ~9)
+- Следующая сессия: **S10**: sql/schema.sql, load.py CSV → SQLite
+- Блокеры: нет
+- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 52 700 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 57 500 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 190, safety_events ≈ 173 (со сценариями); публикуемые данные: seed 43 (`period.seed`), `python -m qhse.generate`; вся цепочка — `pipeline.generate_all(cfg, seed, with_scenarios)`; `checks.py` — целостность + индикаторы 12 сценариев, сценарии = модификаторы генераторов (scenarios.py); в S8 проверить пирамиду Бёрда на seed 42 (сейчас 19 accident_arret из 139 — редкий хвост, в среднем ~9)
 - План v2 (07.12.2026): с S13 анализ = интерактивный учебник «Guide statistique de l'atelier» (11 глав), 48 сессий, финиш ~07.03.2027
 
 ## Цель проекта
@@ -79,7 +79,7 @@ qhse-analytics-demo/
 - [x] **S8** Закономерности 5–9, 11, 12; seed; CLI `python -m qhse.generate --seed 42 --years 2`. Описать в `docs/scenarios.md`.
 
 ### W4 — тесты, SQL
-- [ ] **S9** pytest генератора: число строк, нет отрицательных, даты в диапазоне, допуски, один seed = одни данные.
+- [x] **S9** pytest генератора: число строк, нет отрицательных, даты в диапазоне, допуски, один seed = одни данные.
 - [ ] **S10** `sql/schema.sql` (FK, индексы machine_id + дата), `load.py` CSV → SQLite, проверка в DB Browser.
 - [ ] **S11** 10 SQL-запросов в `sql/queries/` (% брака, топ дефектов, простои; JOIN, GROUP BY, оконные функции).
 - [ ] **S12** `docs/data_dictionary.md`. Тег `v0.1-data`.
