@@ -15,7 +15,7 @@ Comment les événements sont produits :
     5. linked_maintenance_id : intervention sur le même poste à ± link_window_hours.
 
 Situation « normale » : l'heure dans l'équipe et le jour de la semaine n'ont pas d'effet ;
-les scénarios 3, 4, 9, 11 sont ajoutés en S7–S8.
+les scénarios agissent via extra_exposure (voir scenarios.py, pipeline.py).
 Paramètres : bloc `safety` de config/plant.yaml.
 """
 

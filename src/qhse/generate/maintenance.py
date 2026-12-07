@@ -40,11 +40,16 @@ MAINTENANCE_STREAM = 4
 # --- Créneaux de travail des postes -------------------------------------------
 
 
-def workstation_slots(cfg: dict, shift_reports: pd.DataFrame) -> pd.DataFrame:
+def workstation_slots(
+    cfg: dict,
+    shift_reports: pd.DataFrame,
+    all_workstations: bool = False,
+) -> pd.DataFrame:
     """Équipes travaillées par les postes qui ont des pannes (ws_type dans failure_weibull).
 
     Entrée :
         cfg : configuration ; shift_reports : table de build_shift_reports().
+        all_workstations : True -> tous les postes, contrôle compris (exposition HSE).
 
     Sortie :
         DataFrame [workstation_id, ws_type, report_id, employee_id, date, shift,
@@ -53,7 +58,8 @@ def workstation_slots(cfg: dict, shift_reports: pd.DataFrame) -> pd.DataFrame:
     """
     ws_type = pd.DataFrame(cfg["workstations"]).set_index("workstation_id")["ws_type"]
     df = shift_reports.assign(ws_type=shift_reports["workstation_id"].map(ws_type))
-    df = df[df["ws_type"].isin(list(cfg["maintenance"]["failure_weibull"]))]
+    if not all_workstations:
+        df = df[df["ws_type"].isin(list(cfg["maintenance"]["failure_weibull"]))]
 
     windows = {
         (d, s): shift_window(pd.Timestamp(d), s, cfg["shifts"]["hours"])

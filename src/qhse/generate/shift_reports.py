@@ -1,7 +1,7 @@
 """Rapports « Fin de poste » (shift_reports) : qui, où, quelle pièce, combien, combien d'arrêt.
 
 Une ligne = une personne × un poste × une équipe × un jour (docs/data_model.md).
-Ce module produit la base « normale » ; les scénarios (usure M07, etc.) sont ajoutés en S7–S8.
+Ce module produit la base « normale » ; les scénarios agissent en aval (voir pipeline.py).
 """
 
 from pathlib import Path

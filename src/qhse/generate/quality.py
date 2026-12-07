@@ -2,7 +2,7 @@
 
 Les deux tables sont rattachées aux rapports « Fin de poste » (shift_reports) par report_id
 (docs/data_model.md). Ce module produit la situation « normale » de l'usine ;
-les scénarios (dérive M07, machine ancienne M12, contrôleur C…) sont ajoutés en S7–S8.
+les scénarios agissent via scrap_factors et d1_shift (voir scenarios.py, pipeline.py).
 
 Qui trouve quoi :
     1. L'opérateur trouve des défauts sur SON poste           -> au_poste (ou ebavurage).

@@ -225,6 +225,31 @@ safety:
     accident_arret: {3: 0.8, 4: 0.2}
   days_lost: {median: 10, sigma: 0.9}   # accident_arret : log-normale, au moins 1 jour
 
+# Scénarios cachés (clé des réponses : docs/PLAN.md, docs/scenarios.md en S8).
+# Chaque scénario se désactive en le retirant de ce bloc.
+scenarios:
+  m07_tool_wear:              # 1 : usure, Ø1 dérive vers le haut, rebut ↑ avant la casse
+    workstation_id: M07
+    breakdown_dates: [2024-05-15, 2024-11-20, 2025-06-11]
+    drift_days: 10            # jours travaillés sur M07 avant la casse
+    d1_shift_max: 0.8         # décalage de Ø1 juste avant la casse, en demi-tolérance
+    diam1_factor_max: 6.0     # défauts DIAM1 × 6 juste avant la casse
+    breakdown_duration_h: 8
+    part_replaced: broche
+  m12_old_machine:            # 2 : machine ancienne
+    workstation_id: M12
+    mtbf_factor: 0.5          # temps entre pannes × 0,5
+    scrap_factor: 2.0
+  end_of_shift_fatigue:       # 3 : micro-blessures × 1,8 dans les 2 dernières heures
+    last_hours: 2
+    factor: 1.8
+    kinds: [soins, accident_sans_arret]
+  corrective_maintenance_risk:  # 4 : blessures × 3 pendant une panne et 24 h après
+    factor: 3.0
+    after_hours: 24
+  tool_wear:                  # 10 : rebut × (1 + 0,12 × équipes depuis le changement d'outil)
+    scrap_increase_per_shift: 0.12
+
 # --- Référentiels -------------------------------------------------------------
 
 zones:
