@@ -2,8 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S18**: глава 1 — блок 4 на данных завода (metrics.py + «два станка с одинаковым средним, разный брак»). Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/. Графики — только через qhse.plots + ui.show_chart. Чтение Pillet — до S23
+- Следующая сессия: **S19**: глава 2 `02_Capabilite_Cp_Cpk.py` — интуиция (ползунки σ, центр, допуски → Cp/Cpk). Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/. Графики — qhse.plots + ui.show_chart, числа — ui.fr. Чтение Pillet — до S23
 - Блокеры: нет
+- Вопрос на S48 (lessons_for_app / модель данных): брак DIAM1 (~0,3 % на капабельных станках) не связан с замерами (~0 ppm вне допуска) — генератор задаёт брак отдельно; объяснимо (наладка, поломка инструмента), но заметно
 - Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 61 000 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 65 000 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 230, safety_events ≈ 199 (со сценариями, seed 43; точные числа — профиль в docs/data_dictionary.md); публикуемые данные: seed 43 (`period.seed`), `python -m qhse.generate`; вся цепочка — `pipeline.generate_all(cfg, seed, with_scenarios)`; `checks.py` — целостность + индикаторы 12 сценариев; база: `python -m qhse.load` → data/qhse.db, запросы: `python -m qhse.queries [NN]` (sql/queries, параметры из plant.yaml) (даты TEXT ISO с поясом, локальная дата = substr(x,1,10)), сценарии = модификаторы генераторов (scenarios.py); пакет ставится `pip install -r requirements.txt` (там `-e .`), команды `python -m qhse.…` работают из любой папки
 - План v2 (07.12.2026): с S13 анализ = интерактивный учебник «Guide statistique de l'atelier» (11 глав), 48 сессий, финиш ~07.03.2027
 
@@ -92,7 +93,7 @@ qhse-analytics-demo/
 - [x] **S15** `dashboard/app.py` (главная: о проекте, оглавление), шаблон главы `dashboard/_template.py` (4 блока: question atelier → intuition avec curseurs → formule → application aux données), `requirements.txt` для Streamlit.
 - [x] **S16** **Ранний деплой** на Streamlit Community Cloud (пустой каркас уже онлайн) + `src/qhse/plots.py` (единый стиль графиков Plotly, подписи FR).
 - [x] **S17** Глава 1 `01_Moyenne_et_dispersion.py` — интуиция: ползунки σ и сдвиг среднего на симуляции.
-- [ ] **S18** Глава 1 — `metrics.py` (среднее, σ, % брака) + тесты + «два станка с одинаковым средним, разный брак» на данных завода.
+- [x] **S18** Глава 1 — `metrics.py` (среднее, σ, % брака) + тесты + «два станка с одинаковым средним, разный брак» на данных завода.
 
 ### W7 — главы 2–3
 - [ ] **S19** Глава 2 `02_Capabilite_Cp_Cpk.py` — интуиция: ползунки σ, центр, допуски → Cp/Cpk в реальном времени.
