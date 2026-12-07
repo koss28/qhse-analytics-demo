@@ -170,6 +170,7 @@ def build_maintenance_events(
     cfg: dict,
     shift_reports: pd.DataFrame,
     seed: int = 42,
+    mtbf_factor: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Assemble la table maintenance_events.
 
@@ -190,11 +191,14 @@ def build_maintenance_events(
 
     Entrée :
         cfg : configuration ; shift_reports : table de build_shift_reports() ; seed : graine.
+        mtbf_factor : scénarios, {workstation_id: facteur} appliqué à scale_h
+            (0,5 -> pannes deux fois plus fréquentes) ; None = usine « normale ».
 
     Sortie :
         DataFrame avec exactement les colonnes MAINTENANCE_COLUMNS,
         event_id = 1, 2, 3… dans l'ordre de start_at.
     """
+    mtbf_factor = mtbf_factor or {}
     rng = np.random.default_rng([seed, MAINTENANCE_STREAM])
     params = cfg["maintenance"]
     slots = workstation_slots(cfg, shift_reports)
@@ -206,8 +210,9 @@ def build_maintenance_events(
         ws_type = group["ws_type"].iloc[0]
         index = group.index.to_numpy()
         weibull = params["failure_weibull"][ws_type]
+        scale_h = weibull["scale_h"] * mtbf_factor.get(ws_id, 1.0)
         for i, hours in failure_positions(
-            group["slot_hours"].to_numpy(), weibull["shape"], weibull["scale_h"], rng
+            group["slot_hours"].to_numpy(), weibull["shape"], scale_h, rng
         ):
             delay_h = rng.exponential(params["response_mean_min"]) / 60
             picks.append((index[i], hours + delay_h, "panne"))
@@ -273,6 +278,22 @@ def build_maintenance_events(
     df.loc[open_, "status"] = "en_cours"
     df.loc[open_, "end_at"] = pd.NaT
 
+    df = df.sort_values(["start_at", "workstation_id"], ignore_index=True)
+    df["event_id"] = np.arange(1, len(df) + 1)
+    return df[MAINTENANCE_COLUMNS]
+
+
+def add_maintenance_events(events: pd.DataFrame, extra: pd.DataFrame) -> pd.DataFrame:
+    """Ajoute des interventions (scénarios) et renumérote event_id dans l'ordre de start_at.
+
+    Entrée :
+        events : table de build_maintenance_events().
+        extra : nouvelles interventions, colonnes MAINTENANCE_COLUMNS sauf event_id.
+
+    Sortie :
+        DataFrame avec exactement les colonnes MAINTENANCE_COLUMNS, event_id = 1, 2, 3…
+    """
+    df = pd.concat([events.drop(columns="event_id"), extra], ignore_index=True)
     df = df.sort_values(["start_at", "workstation_id"], ignore_index=True)
     df["event_id"] = np.arange(1, len(df) + 1)
     return df[MAINTENANCE_COLUMNS]

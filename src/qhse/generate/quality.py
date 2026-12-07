@@ -96,115 +96,137 @@ def _with_workstation_info(shift_reports: pd.DataFrame, cfg: dict) -> pd.DataFra
     return df
 
 
-def _split_by_type(
-    n_defects: np.ndarray,
-    mix: dict[str, float],
-    rng: np.random.Generator,
+# --- defect_counts ------------------------------------------------------------
+
+
+def defect_rates(
+    reports: pd.DataFrame,
+    quality: dict,
+    scrap_factors: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Répartit des nombres de défauts entre les types de défaut (loi multinomiale).
+    """Probabilité qu'une pièce ait chaque type de défaut, pour chaque rapport de production.
+
+    Règles :
+        - Base : scrap_rate[ws_type] × defect_mix[ws_type][code] (0 si le code n'est pas
+          dans le mix du poste). La somme d'une ligne = scrap_rate du poste.
+        - Scénarios : scrap_factors multiplie ces probabilités.
+          defect_code = "*" -> tous les codes du rapport ; sinon ce code seulement.
+          Plusieurs facteurs pour la même case se multiplient.
+        - Plafond à 1 (une probabilité).
 
     Entrée :
-        n_defects : nombre de défauts de chaque ligne (tableau d'entiers ≥ 0).
-        mix : {code défaut: poids}, poids de somme 1.
-        rng : générateur numpy.
+        reports : rapports enrichis par _with_workstation_info (seulement la production).
+        quality : cfg["quality"].
+        scrap_factors : DataFrame [report_id, defect_code, factor] ou None.
 
     Sortie :
-        DataFrame (une ligne par entrée, une colonne par code), entiers ;
-        la somme de chaque ligne = n_defects.
+        DataFrame indexé comme `reports`, une colonne par code défaut (ordre alphabétique).
+
+    Exemple :
+        machine, scrap_rate 0,006, DIAM1 pèse 0,35 -> 0,0021 ;
+        facteur ("*", 2) et (DIAM1, 3) -> 0,0021 × 2 × 3 = 0,0126.
     """
-    codes = list(mix)
-    weights = np.array([mix[c] for c in codes], dtype=float)
-    weights = weights / weights.sum()  # sécurité si les poids du YAML ne font pas 1 exactement
-    counts = rng.multinomial(n_defects, weights)  # une ligne de tirages par valeur de n_defects
-    return pd.DataFrame(counts.reshape(len(n_defects), len(codes)), columns=codes)
+    codes = sorted({c for mix in quality["defect_mix"].values() for c in mix})
+    base = pd.DataFrame(
+        {
+            ws_type: {c: quality["scrap_rate"][ws_type] * mix.get(c, 0.0) for c in codes}
+            for ws_type, mix in quality["defect_mix"].items()
+        }
+    ).T  # index = ws_type, colonnes = codes
+    rates = base.loc[reports["ws_type"]].set_axis(reports.index)
 
-
-# --- defect_counts ------------------------------------------------------------
+    if scrap_factors is not None and not scrap_factors.empty:
+        # Facteurs « tous codes » : produit par rapport, puis une multiplication par ligne
+        all_codes = scrap_factors[scrap_factors["defect_code"] == "*"]
+        mult = all_codes.groupby("report_id")["factor"].prod()
+        per_row = reports["report_id"].map(mult).fillna(1.0).to_numpy()
+        rates = rates.mul(per_row, axis=0)
+        # Facteurs d'un code précis : produit par (rapport, code), case par case
+        one_code = scrap_factors[scrap_factors["defect_code"] != "*"]
+        row_of = pd.Series(reports.index, index=reports["report_id"].to_numpy())
+        for (report_id, code), f in one_code.groupby(["report_id", "defect_code"])["factor"]:
+            if report_id in row_of.index:
+                rates.loc[row_of[report_id], code] *= f.prod()
+    return rates.clip(upper=1.0)
 
 
 def operator_defects(
     reports: pd.DataFrame,
+    rates: pd.DataFrame,
     quality: dict,
     rng: np.random.Generator,
 ) -> pd.DataFrame:
     """Défauts trouvés par l'opérateur sur son propre poste.
 
     Règles :
-        - Postes de production uniquement (ws_type ≠ controle).
-        - Nombre de pièces défectueuses ~ Binomiale(qty_produced, scrap_rate[ws_type]) :
-          chaque pièce a la même petite probabilité d'être mauvaise.
-        - Répartition par type selon defect_mix[ws_type].
+        - Pour chaque rapport et chaque code : nombre ~ Binomiale(qty_produced, probabilité)
+          (chaque pièce a la même petite probabilité d'avoir ce défaut).
         - origin_workstation_id = poste du rapport ; detection_stage selon
           detection_stage_by_ws_type (au_poste, ou ebavurage pour les postes d'ébavurage).
         - Seules les lignes avec qty > 0 sont gardées (un compteur à 0 n'est pas saisi).
 
     Entrée :
-        reports : shift_reports enrichis (ws_type, zone_id) par _with_workstation_info.
-        quality : cfg["quality"].
-        rng : générateur numpy.
+        reports : rapports de production enrichis (_with_workstation_info).
+        rates : sortie de defect_rates() pour ces rapports.
+        quality : cfg["quality"] ; rng : générateur numpy.
 
     Sortie :
         DataFrame avec les colonnes DEFECT_COUNT_COLUMNS.
     """
-    prod = reports[reports["ws_type"] != "controle"]
-    parts = []
-    # Un groupe par type de poste : chaque type a son taux de rebut et sa répartition
-    for ws_type, group in prod.groupby("ws_type"):
-        n_defects = rng.binomial(group["qty_produced"].to_numpy(), quality["scrap_rate"][ws_type])
-        by_type = _split_by_type(n_defects, quality["defect_mix"][ws_type], rng)
-        by_type["report_id"] = group["report_id"].to_numpy()
-        by_type["origin_workstation_id"] = group["workstation_id"].to_numpy()
-        # Format « large » (une colonne par code) -> format « long » (une ligne par code)
-        long = by_type.melt(
-            id_vars=["report_id", "origin_workstation_id"],
-            var_name="defect_code",
-            value_name="qty",
-        )
-        long["detection_stage"] = quality["detection_stage_by_ws_type"][ws_type]
-        parts.append(long[long["qty"] > 0])
-    return pd.concat(parts, ignore_index=True)[DEFECT_COUNT_COLUMNS]
+    qty = reports["qty_produced"].to_numpy()[:, None]  # une colonne -> diffusée sur les codes
+    counts = pd.DataFrame(
+        rng.binomial(qty, rates.to_numpy()), index=reports.index, columns=rates.columns
+    )
+    counts["report_id"] = reports["report_id"]
+    counts["origin_workstation_id"] = reports["workstation_id"]
+    counts["detection_stage"] = reports["ws_type"].map(quality["detection_stage_by_ws_type"])
+    # Format « large » (une colonne par code) -> format « long » (une ligne par code)
+    long = counts.melt(
+        id_vars=["report_id", "origin_workstation_id", "detection_stage"],
+        var_name="defect_code",
+        value_name="qty",
+    )
+    return long[long["qty"] > 0].reset_index(drop=True)[DEFECT_COUNT_COLUMNS]
 
 
-def _origin_weights(production: pd.DataFrame, quality: dict) -> pd.Series:
-    """Poids de chaque poste comme origine d'un défaut échappé.
+def expected_defects(reports: pd.DataFrame, rates: pd.DataFrame) -> pd.DataFrame:
+    """Pièces défectueuses attendues par rapport et par code : qty_produced × probabilité.
 
-    Poids = pièces produites × taux de rebut du poste : un poste qui produit beaucoup
-    et rebute beaucoup envoie plus de pièces mauvaises au contrôle.
-    Sortie : Series indexée par workstation_id (somme des poids sur la période donnée).
+    Sert de poids pour l'origine des défauts échappés (contrôle, client) : un poste qui
+    produit beaucoup et rebute beaucoup envoie plus de pièces mauvaises en aval.
+
+    Sortie :
+        DataFrame [date, zone_id, workstation_id, defect_code, weight], weight > 0.
     """
-    rate = production["ws_type"].map(quality["scrap_rate"])
-    weight = production["qty_produced"] * rate
-    return weight.groupby(production["workstation_id"]).sum()
+    weights = rates.mul(reports["qty_produced"], axis=0)
+    weights[["date", "zone_id", "workstation_id"]] = reports[["date", "zone_id", "workstation_id"]]
+    long = weights.melt(
+        id_vars=["date", "zone_id", "workstation_id"], var_name="defect_code", value_name="weight"
+    )
+    return long[long["weight"] > 0].reset_index(drop=True)
 
 
-def _defects_from_origins(
-    n_defects: int,
+def _draw_from_weights(
+    n: int,
     weights: pd.Series,
-    ws_types: pd.Series,
-    quality: dict,
     rng: np.random.Generator,
 ) -> list[dict]:
-    """Tire l'origine puis le type de n_defects défauts.
+    """Répartit n défauts entre les couples (poste, code) au prorata des poids.
 
+    weights : Series indexée par (workstation_id, defect_code).
     Sortie : liste de lignes {origin_workstation_id, defect_code, qty}, qty > 0.
     """
-    origins = weights.index.to_numpy()
-    per_origin = rng.multinomial(n_defects, (weights / weights.sum()).to_numpy())
-    rows = []
-    for origin, n in zip(origins, per_origin):
-        if n == 0:
-            continue
-        mix = quality["defect_mix"][ws_types[origin]]
-        probs = np.array(list(mix.values()), dtype=float)
-        per_code = rng.multinomial(n, probs / probs.sum())
-        for code, qty in zip(mix, per_code):
-            if qty > 0:
-                rows.append({"origin_workstation_id": origin, "defect_code": code, "qty": int(qty)})
-    return rows
+    counts = rng.multinomial(n, (weights / weights.sum()).to_numpy())
+    return [
+        {"origin_workstation_id": ws, "defect_code": code, "qty": int(q)}
+        for (ws, code), q in zip(weights.index, counts)
+        if q > 0
+    ]
 
 
 def controller_defects(
     reports: pd.DataFrame,
+    expected: pd.DataFrame,
     quality: dict,
     rng: np.random.Generator,
 ) -> pd.DataFrame:
@@ -214,22 +236,23 @@ def controller_defects(
         - Un rapport de contrôleur sur un poste listé dans controlled_zones.
         - Nombre de défauts ~ Poisson(qty_produced × controller_find_rate)
           (pour un contrôleur, qty_produced = pièces contrôlées).
-        - Origine : postes de production des zones contrôlées qui ont produit CE JOUR-LÀ,
-          tirés au prorata de _origin_weights.
-        - Type : defect_mix du poste d'origine ; detection_stage = controle_final.
+        - Origine et type : couples (poste, code) des zones contrôlées, CE JOUR-LÀ,
+          au prorata des défauts attendus (expected_defects) ; detection_stage = controle_final.
 
-    Entrée / sortie : comme operator_defects.
+    Entrée :
+        reports : tous les rapports enrichis ; expected : sortie de expected_defects ;
+        quality : cfg["quality"] ; rng.
+    Sortie : DataFrame avec les colonnes DEFECT_COUNT_COLUMNS.
     """
-    ws_types = reports.drop_duplicates("workstation_id").set_index("workstation_id")["ws_type"]
-    production = reports[reports["ws_type"] != "controle"]
     stage = quality["detection_stage_by_ws_type"]["controle"]
 
-    # Poids d'origine calculés une seule fois par (poste de contrôle, jour)
+    # Poids calculés une seule fois par (poste de contrôle, jour)
     weights_by_control = {}
     for ctrl_ws, zones in quality["controlled_zones"].items():
-        in_zones = production[production["zone_id"].isin(zones)]
+        in_zones = expected[expected["zone_id"].isin(zones)]
         weights_by_control[ctrl_ws] = {
-            day: _origin_weights(day_prod, quality) for day, day_prod in in_zones.groupby("date")
+            day: g.groupby(["workstation_id", "defect_code"])["weight"].sum()
+            for day, g in in_zones.groupby("date")
         }
 
     controls = reports[reports["workstation_id"].isin(list(quality["controlled_zones"]))]
@@ -239,18 +262,17 @@ def controller_defects(
     for report_id, ctrl_ws, day, n in zip(
         controls["report_id"], controls["workstation_id"], controls["date"], n_found
     ):
-        if n == 0:
-            continue
         weights = weights_by_control[ctrl_ws].get(day)
-        if weights is None or weights.sum() == 0:  # aucune production ce jour-là
+        if n == 0 or weights is None:  # rien trouvé, ou aucune production ce jour-là
             continue
-        for row in _defects_from_origins(int(n), weights[weights > 0], ws_types, quality, rng):
+        for row in _draw_from_weights(int(n), weights, rng):
             rows.append({"report_id": report_id, "detection_stage": stage, **row})
     return pd.DataFrame(rows, columns=DEFECT_COUNT_COLUMNS)
 
 
 def client_returns(
     reports: pd.DataFrame,
+    expected: pd.DataFrame,
     quality: dict,
     rng: np.random.Generator,
     lookback_days: int = 30,
@@ -262,29 +284,25 @@ def client_returns(
         - Quantité = 1 + Poisson(client_return_mean_qty) : un retour = un lot de pièces.
         - Un retour = un seul poste d'origine et un seul type de défaut
           (le client renvoie un lot pour un problème précis).
-        - Origine : tirée au prorata de _origin_weights sur la production des
-          `lookback_days` jours précédents (les pièces ont été fabriquées avant la livraison).
+        - Origine et type : un couple (poste, code) tiré au prorata des défauts attendus
+          sur les `lookback_days` jours précédents (pièces fabriquées avant la livraison).
 
-    Entrée / sortie : comme operator_defects (+ lookback_days, en jours calendaires).
+    Entrée / sortie : comme controller_defects (+ lookback_days, en jours calendaires).
     """
-    ws_types = reports.drop_duplicates("workstation_id").set_index("workstation_id")["ws_type"]
-    production = reports[reports["ws_type"] != "controle"]
     final = reports[reports["workstation_id"] == "C02"]
     has_return = rng.random(len(final)) < quality["client_return_prob"]
 
     rows = []
-    for _, ctrl in final[has_return].iterrows():
-        start = ctrl["date"] - pd.Timedelta(days=lookback_days)
-        window = production[(production["date"] >= start) & (production["date"] < ctrl["date"])]
-        weights = _origin_weights(window, quality)
-        weights = weights[weights > 0]
-        if weights.empty:  # tout début de période : rien n'a encore été livré
+    for report_id, day in zip(final.loc[has_return, "report_id"], final.loc[has_return, "date"]):
+        start = day - pd.Timedelta(days=lookback_days)
+        window = expected[(expected["date"] >= start) & (expected["date"] < day)]
+        if window.empty:  # tout début de période : rien n'a encore été livré
             continue
-        origin = rng.choice(weights.index.to_numpy(), p=(weights / weights.sum()).to_numpy())
-        mix = quality["defect_mix"][ws_types[origin]]
-        code = rng.choice(list(mix), p=np.array(list(mix.values())) / sum(mix.values()))
+        weights = window.groupby(["workstation_id", "defect_code"])["weight"].sum()
+        i = rng.choice(len(weights), p=(weights / weights.sum()).to_numpy())
+        origin, code = weights.index[i]
         rows.append({
-            "report_id": ctrl["report_id"],
+            "report_id": report_id,
             "defect_code": str(code),
             "origin_workstation_id": str(origin),
             "detection_stage": "client",
@@ -293,13 +311,20 @@ def client_returns(
     return pd.DataFrame(rows, columns=DEFECT_COUNT_COLUMNS)
 
 
-def build_defect_counts(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
+def build_defect_counts(
+    cfg: dict,
+    shift_reports: pd.DataFrame,
+    seed: int = 42,
+    scrap_factors: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Assemble la table defect_counts : opérateurs + contrôleurs + retours client.
 
     Entrée :
         cfg : configuration (load_plant_config()).
         shift_reports : table produite par build_shift_reports().
         seed : graine (même seed + mêmes rapports = mêmes défauts).
+        scrap_factors : facteurs des scénarios [report_id, defect_code, factor] (voir
+            defect_rates) ; None = usine « normale ».
 
     Sortie :
         DataFrame avec exactement les colonnes DEFECT_COUNT_COLUMNS,
@@ -308,12 +333,15 @@ def build_defect_counts(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) 
     rng = np.random.default_rng([seed, DEFECT_STREAM])
     quality = cfg["quality"]
     reports = _with_workstation_info(shift_reports, cfg)
+    production = reports[reports["ws_type"] != "controle"]
+    rates = defect_rates(production, quality, scrap_factors)
+    expected = expected_defects(production, rates)
 
     df = pd.concat(
         [
-            operator_defects(reports, quality, rng),
-            controller_defects(reports, quality, rng),
-            client_returns(reports, quality, rng),
+            operator_defects(production, rates, quality, rng),
+            controller_defects(reports, expected, quality, rng),
+            client_returns(reports, expected, quality, rng),
         ],
         ignore_index=True,
     )
@@ -390,7 +418,12 @@ def controller_measurement_plan(
     return pd.DataFrame(rows, columns=PLAN_COLUMNS)
 
 
-def measure(plan: pd.DataFrame, cfg: dict, rng: np.random.Generator) -> pd.DataFrame:
+def measure(
+    plan: pd.DataFrame,
+    cfg: dict,
+    rng: np.random.Generator,
+    d1_shift: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Transforme un plan de mesures en mesures : heure, Ø1, Ø2, instrument.
 
     Règles :
@@ -398,11 +431,15 @@ def measure(plan: pd.DataFrame, cfg: dict, rng: np.random.Generator) -> pd.DataF
         - d1, d2 ~ Normale(μ, σ), (μ, σ) = process_params(cote de la pièce, cp et k du poste
           d'ORIGINE) : la capabilité est celle de la machine qui a fait la pièce,
           quel que soit celui qui mesure.
+        - Scénarios : d1_shift décale le réglage de Ø1 d'une machine un jour donné,
+          en fraction de la demi-tolérance (0,5 -> μ monte de T/4). Mesure de l'opérateur
+          ou du contrôleur : même pièce, même décalage.
         - Arrondi à measurement_decimals décimales (résolution de l'instrument).
 
     Entrée :
         plan : sortie de operator_measurement_plan / controller_measurement_plan.
         cfg : configuration complète ; rng : générateur numpy.
+        d1_shift : DataFrame [workstation_id, date, shift_frac] ou None.
 
     Sortie :
         DataFrame avec exactement les colonnes MEASUREMENT_COLUMNS (même ordre que plan).
@@ -439,6 +476,15 @@ def measure(plan: pd.DataFrame, cfg: dict, rng: np.random.Generator) -> pd.DataF
             cp,
             k,
         )
+        if dim == "d1" and d1_shift is not None and not d1_shift.empty:
+            half_tol = (parts["d1_tol_high"] - parts["d1_tol_low"]).to_numpy() / 2
+            shift_of = d1_shift.set_index(
+                [d1_shift["workstation_id"], pd.to_datetime(d1_shift["date"])]
+            )["shift_frac"]
+            keys = pd.MultiIndex.from_arrays(
+                [plan["origin_workstation_id"], pd.to_datetime(plan["date"])]
+            )
+            mu = mu + shift_of.reindex(keys).fillna(0.0).to_numpy() * half_tol
         values[dim] = np.round(rng.normal(mu, sigma), quality["measurement_decimals"])
 
     return pd.DataFrame({
@@ -451,13 +497,20 @@ def measure(plan: pd.DataFrame, cfg: dict, rng: np.random.Generator) -> pd.DataF
     })[MEASUREMENT_COLUMNS]
 
 
-def build_measurements(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
+def build_measurements(
+    cfg: dict,
+    shift_reports: pd.DataFrame,
+    seed: int = 42,
+    d1_shift: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """Assemble la table measurements : autocontrôle des opérateurs + prélèvements du contrôle.
 
     Entrée :
         cfg : configuration (load_plant_config()).
         shift_reports : table produite par build_shift_reports().
         seed : graine.
+        d1_shift : dérive de Ø1 des scénarios [workstation_id, date, shift_frac] (voir measure) ;
+            None = usine « normale ».
 
     Sortie :
         DataFrame avec exactement les colonnes MEASUREMENT_COLUMNS,
@@ -472,7 +525,7 @@ def build_measurements(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -
         ],
         ignore_index=True,
     )
-    out = measure(plan, cfg, rng)
+    out = measure(plan, cfg, rng, d1_shift)
     return out.sort_values(["report_id", "measured_at"], ignore_index=True)
 
 

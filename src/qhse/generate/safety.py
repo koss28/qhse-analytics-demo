@@ -217,6 +217,8 @@ def describe_incidents(cfg: dict, exposure: pd.DataFrame, rng: np.random.Generat
 
     Entrée :
         cfg : configuration ; exposure : sortie des fonctions *_exposure_events ; rng.
+            Colonne facultative kind_pool : liste des types permis pour la ligne
+            (tirage restreint, au prorata de kind_weights) ou None.
 
     Sortie :
         DataFrame avec toutes les colonnes de SAFETY_COLUMNS sauf event_id
@@ -227,6 +229,14 @@ def describe_incidents(cfg: dict, exposure: pd.DataFrame, rng: np.random.Generat
     hse = next(e["employee_id"] for e in cfg["employees"] if e["role"] == "hse")
 
     kind = _weighted_choice(params["kind_weights"], n, rng)
+    # Scénarios : certaines expositions ne donnent que certains types (kind_pool)
+    if "kind_pool" in exposure.columns:
+        # Après concat, les lignes sans restriction ont NaN : on ne garde que les listes
+        pools = [tuple(p) if isinstance(p, (list, tuple)) else None for p in exposure["kind_pool"]]
+        for pool in {p for p in pools if p is not None}:
+            mask = np.array([p == pool for p in pools])
+            restricted = {k: params["kind_weights"][k] for k in pool}
+            kind[mask] = _weighted_choice(restricted, mask.sum(), rng)
     injured = np.isin(kind, params["injury_kinds"])
     body = np.where(injured, _weighted_choice(params["body_part_weights"], n, rng), None)
     nature = np.where(injured, _weighted_choice(params["injury_nature_weights"], n, rng), None)
@@ -275,6 +285,7 @@ def build_safety_events(
     shift_reports: pd.DataFrame,
     maintenance_events: pd.DataFrame,
     seed: int = 42,
+    extra_exposure: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Assemble la table safety_events.
 
@@ -283,6 +294,8 @@ def build_safety_events(
         shift_reports : table de build_shift_reports().
         maintenance_events : table de build_maintenance_events().
         seed : graine.
+        extra_exposure : expositions supplémentaires des scénarios, mêmes colonnes que
+            operator_exposure_events (+ kind_pool facultatif) ; None = usine « normale ».
 
     Sortie :
         DataFrame avec exactement les colonnes SAFETY_COLUMNS,
@@ -293,6 +306,7 @@ def build_safety_events(
         [
             operator_exposure_events(cfg, shift_reports, rng),
             technician_exposure_events(cfg, maintenance_events, rng),
+            extra_exposure,
         ],
         ignore_index=True,
     )

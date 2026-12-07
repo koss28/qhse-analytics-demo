@@ -10,9 +10,10 @@ from qhse.config import load_plant_config
 from qhse.generate.quality import (
     DEFECT_COUNT_COLUMNS,
     MEASUREMENT_COLUMNS,
-    _split_by_type,
+    _with_workstation_info,
     build_defect_counts,
     build_measurements,
+    defect_rates,
     process_params,
     write_quality_csv,
 )
@@ -101,14 +102,37 @@ def test_process_params_vectorized():
     assert sigma[0] == pytest.approx(2 * sigma[1])
 
 
-# --- _split_by_type -----------------------------------------------------------
+# --- defect_rates -------------------------------------------------------------
 
 
-def test_split_by_type_keeps_totals():
-    n = np.array([0, 1, 10, 250])
-    out = _split_by_type(n, {"A": 0.5, "B": 0.3, "C": 0.2}, np.random.default_rng(1))
-    assert list(out.columns) == ["A", "B", "C"]
-    assert (out.sum(axis=1).to_numpy() == n).all()
+@pytest.fixture(scope="module")
+def production(cfg, reports):
+    df = _with_workstation_info(reports, cfg)
+    return df[df["ws_type"] != "controle"]
+
+
+def test_defect_rates_base(cfg, production):
+    rates = defect_rates(production, cfg["quality"])
+    expected = production["ws_type"].map(cfg["quality"]["scrap_rate"])
+    assert np.allclose(rates.sum(axis=1), expected)
+    machine = production["ws_type"] == "machine"
+    assert (rates.loc[machine, "OXY"] == 0).all()  # pas d'oxydation au tournage
+
+
+def test_defect_rates_factors(cfg, production):
+    first, second = production["report_id"].iloc[:2]
+    factors = pd.DataFrame({
+        "report_id": [first, first, second],
+        "defect_code": ["*", "DIAM1", "*"],
+        "factor": [2.0, 3.0, 0.0],
+    })
+    base = defect_rates(production, cfg["quality"])
+    rates = defect_rates(production, cfg["quality"], factors)
+    i, j = production.index[:2]
+    assert rates.loc[i, "DIAM1"] == pytest.approx(base.loc[i, "DIAM1"] * 6)
+    assert rates.loc[i, "LONG"] == pytest.approx(base.loc[i, "LONG"] * 2)
+    assert rates.loc[j].sum() == 0
+    pd.testing.assert_frame_equal(rates.iloc[2:], base.iloc[2:])
 
 
 # --- defect_counts ------------------------------------------------------------
