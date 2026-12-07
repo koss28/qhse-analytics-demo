@@ -46,6 +46,11 @@ BAR_MAX_PX = 24
 MAX_SERIES = len(SERIES)
 
 
+def _fr(value: float, decimals: int = 1) -> str:
+    """Nombre à la française pour un texte d'infobulle : 2.5 -> '2,5'."""
+    return f"{value:,.{decimals}f}".replace(",", " ").replace(".", ",")
+
+
 # --- B. Mise en page commune ---------------------------------------------------------------
 
 
@@ -205,6 +210,47 @@ def histogram_panels(
     fig.update_xaxes(title=dict(text=x_title, font_color=TEXT_SECONDARY), row=len(names), col=1)
     for annotation in fig.layout.annotations:  # titres des panneaux : encre, pas couleur
         annotation.update(font=dict(color=TEXT, size=13), x=0, xanchor="left")
+    return fig
+
+
+def tolerance_vs_process(
+    low: float,
+    high: float,
+    mean: float,
+    sigma: float,
+    unit: str = "µm",
+    height: int = 170,
+) -> go.Figure:
+    """Deux barres horizontales : l'intervalle de tolérance et l'intervalle μ ± 3σ de la machine.
+
+    Pourquoi : Cp est littéralement le rapport des deux longueurs (tolérance / 6σ), et Cpk la
+    marge entre le bout de la barre « machine » et la limite la plus proche. On le voit d'un coup
+    d'œil, sans formule.
+
+    Règles : tolérance en gris (le cadre), machine en couleur principale ; un point marque la
+    moyenne ; si la machine dépasse la tolérance, les limites (rouges) le montrent.
+
+    Exemple : tolerance_vs_process(-10, 10, 3, 2.5)
+    """
+    rows = [("Tolérance", low, high, MUTED), ("Machine : μ ± 3σ", mean - 3 * sigma,
+                                              mean + 3 * sigma, PRIMARY)]
+    fig = go.Figure()
+    for name, start, end, color in rows:
+        fig.add_trace(go.Bar(
+            y=[name], x=[end - start], base=[start], orientation="h", width=0.45,
+            marker=dict(color=color, cornerradius=4), showlegend=False,
+            hovertemplate=f"{name} : {_fr(start)} à {_fr(end)} {unit}<extra></extra>",
+        ))
+    fig.add_trace(go.Scatter(
+        y=["Machine : μ ± 3σ"], x=[mean], mode="markers", showlegend=False,
+        marker=dict(size=10, color=SURFACE, line=dict(color=TEXT, width=2)),
+        hovertemplate=f"moyenne μ : %{{x:.1f}} {unit}<extra></extra>",
+    ))
+    fig = style_figure(fig, unit, "", height, legend=False)
+    fig.update_yaxes(showgrid=False, categoryorder="array",
+                     categoryarray=["Machine : μ ± 3σ", "Tolérance"])
+    fig.update_xaxes(showgrid=True, gridcolor=GRID)
+    add_limits(fig, low, high)
     return fig
 
 

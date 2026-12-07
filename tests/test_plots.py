@@ -95,3 +95,13 @@ def test_histogram_panels_same_bins_and_shared_axis():
     assert len(fig.layout.shapes) == 4
     with pytest.raises(ValueError):
         plots.histogram_panels({k: [0] for k in "abcd"}, "x", (0, 1), 1)
+
+
+def test_tolerance_vs_process():
+    fig = plots.tolerance_vs_process(-10, 10, 3, 2.5)
+    tol, machine, mean = fig.data
+    assert (tol.base[0], tol.base[0] + tol.x[0]) == (-10, 10)
+    assert machine.base[0] == pytest.approx(3 - 7.5) and machine.x[0] == pytest.approx(15)
+    assert machine.marker.color == plots.PRIMARY and tol.marker.color == plots.MUTED
+    assert mean.x[0] == 3
+    assert {s.line.color for s in fig.layout.shapes} == {plots.CRITICAL}
