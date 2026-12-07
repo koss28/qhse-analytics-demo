@@ -10,15 +10,24 @@ from qhse.config import load_plant_config
 from qhse.generate.interventions import build_operator_interventions
 from qhse.generate.maintenance import build_maintenance_events
 from qhse.generate.pipeline import generate_all, write_all
+from qhse.generate.quality import build_defect_counts, build_measurements
 from qhse.generate.scenarios import (
     EXPOSURE_COLUMNS,
+    controller_bias,
     corrective_maintenance_exposure,
     fatigue_exposure,
+    learning_factor,
     m07_breakdowns,
     m07_drift,
     m12_scrap_factors,
+    month_end_days,
+    month_end_factors,
+    new_operator_factors,
+    no_lockout_exposure,
     shifts_since_tool_change,
+    supplier_change_factors,
     tool_wear_factors,
+    unmeasured_escape_factor,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -114,7 +123,7 @@ def test_fatigue_expected_count(cfg, reports):
     ws_type = pd.DataFrame(cfg["workstations"]).set_index("workstation_id")["ws_type"]
     risk = reports["workstation_id"].map(ws_type).map(cfg["safety"]["risk_by_ws_type"])
     weights = cfg["safety"]["kind_weights"]
-    share = weights["soins"] + weights["accident_sans_arret"]
+    share = sum(weights[k] for k in cfg["scenarios"]["end_of_shift_fatigue"]["kinds"])
     expected = (100 * cfg["safety"]["base_rate_per_shift"] * risk * share * 2 / 8).sum()
     assert len(df) == pytest.approx(expected, rel=0.05)
 
@@ -134,6 +143,99 @@ def test_corrective_exposure_in_risk_window(cfg, reports):
         inside = (p["start_at"] <= row["occurred_at"]) & (row["occurred_at"] <= p["end_at"] + after)
         assert inside.any()
     assert all(pool == cfg["safety"]["injury_kinds"] for pool in df["kind_pool"])
+
+
+# --- Scénario 5 : nouvel opérateur --------------------------------------------
+
+
+def test_learning_factor_example():
+    weeks = np.array([0, 2, 4, 8, 12, 40])
+    expected = [3, 3, 3, 2, 1.5, 1 + 2 * 0.5**9]
+    assert learning_factor(weeks, 3.0, 4, 4) == pytest.approx(expected)
+
+
+def test_new_operator_factors(cfg, reports):
+    df = new_operator_factors(cfg, reports)
+    mine = reports[reports["employee_id"] == "E041"]
+    assert len(df) == len(mine) > 100
+    assert df["factor"].iloc[0] == pytest.approx(3.0)
+    assert df["factor"].is_monotonic_decreasing
+
+
+# --- Scénario 6 : fin de mois -------------------------------------------------
+
+
+def test_month_end_days_example():
+    dates = pd.Series(pd.bdate_range("2024-03-01", "2024-04-30"))
+    last = month_end_days(dates, 3)
+    assert {d.day for d in last if d.month == 3} == {27, 28, 29}
+    assert {d.day for d in last if d.month == 4} == {26, 29, 30}
+
+
+def test_month_end_factors(cfg, reports):
+    df = month_end_factors(cfg, reports)
+    n_months = pd.to_datetime(reports["date"]).dt.to_period("M").nunique()
+    days = pd.to_datetime(reports.set_index("report_id").loc[df["report_id"], "date"]).unique()
+    assert len(days) == 3 * n_months
+    assert (df["factor"] == 1.3).all()
+
+
+# --- Scénario 7 : fournisseur -------------------------------------------------
+
+
+def test_supplier_change_factors(cfg, reports):
+    df = supplier_change_factors(cfg, reports)
+    hit = reports.set_index("report_id").loc[df["report_id"]]
+    assert set(hit["workstation_id"]) == {"E01", "E02"}
+    dates = pd.to_datetime(hit["date"])
+    assert dates.min() >= pd.Timestamp("2025-02-03")
+    assert dates.max() < pd.Timestamp("2025-03-31")
+    assert (df["defect_code"] == "BAV").all()
+
+
+# --- Scénario 8 : biais du contrôleur -----------------------------------------
+
+
+def test_controller_bias_shifts_measurements(cfg, reports):
+    first_months = reports[pd.to_datetime(reports["date"]) < "2024-03-01"]
+    normal = build_measurements(cfg, first_months, seed=1)
+    biased = build_measurements(cfg, first_months, seed=1, measurement_bias=controller_bias(cfg))
+    who = biased["report_id"].map(first_months.set_index("report_id")["employee_id"])
+    diff = biased["d1"] - normal["d1"]
+    assert diff[who == "E031"].to_numpy() == pytest.approx(0.003, abs=1e-4)
+    assert (diff[who != "E031"] == 0).all()
+
+
+# --- Scénario 11 : sans consignation ------------------------------------------
+
+
+def test_no_lockout_exposure(cfg, reports):
+    maintenance = build_maintenance_events(cfg, reports, seed=42)
+    df = no_lockout_exposure(cfg, maintenance, np.random.default_rng(1))
+    assert list(df.columns) == EXPOSURE_COLUMNS
+    no_loto = maintenance[~maintenance["lockout_done"]]
+    expected = 3 * cfg["safety"]["technician_rate_per_intervention"] * len(no_loto)
+    assert 0 < len(df) < 3 * expected
+    roles = {e["employee_id"]: e["role"] for e in cfg["employees"]}
+    assert (df["person_id"].map(roles) == "maintenance").all()
+
+
+# --- Scénario 12 : détection tardive ------------------------------------------
+
+
+def test_unmeasured_escape_factor(cfg, reports):
+    escape = unmeasured_escape_factor(cfg)
+    assert escape == {"M09": 3.0, "M10": 3.0}
+    first_months = reports[pd.to_datetime(reports["date"]) < "2024-04-01"]
+
+    def late_share(df):
+        df = df[df["origin_workstation_id"].isin(["M09", "M10"])]
+        late = df["detection_stage"].isin(["controle_final", "client"])
+        return df.loc[late, "qty"].sum() / df["qty"].sum()
+
+    normal = build_defect_counts(cfg, first_months, seed=1)
+    more = build_defect_counts(cfg, first_months, seed=1, escape_factor=escape)
+    assert late_share(more) > 2 * late_share(normal)
 
 
 # --- Chaîne complète ----------------------------------------------------------

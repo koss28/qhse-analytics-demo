@@ -189,16 +189,24 @@ def operator_defects(
     return long[long["qty"] > 0].reset_index(drop=True)[DEFECT_COUNT_COLUMNS]
 
 
-def expected_defects(reports: pd.DataFrame, rates: pd.DataFrame) -> pd.DataFrame:
+def expected_defects(
+    reports: pd.DataFrame,
+    rates: pd.DataFrame,
+    escape_factor: dict[str, float] | None = None,
+) -> pd.DataFrame:
     """Pièces défectueuses attendues par rapport et par code : qty_produced × probabilité.
 
     Sert de poids pour l'origine des défauts échappés (contrôle, client) : un poste qui
     produit beaucoup et rebute beaucoup envoie plus de pièces mauvaises en aval.
+    Scénarios : escape_factor {workstation_id: facteur} multiplie le poids d'un poste
+    (ex. poste sans autocontrôle : ses défauts passent plus souvent l'étape « au poste »).
 
     Sortie :
         DataFrame [date, zone_id, workstation_id, defect_code, weight], weight > 0.
     """
     weights = rates.mul(reports["qty_produced"], axis=0)
+    if escape_factor:
+        weights = weights.mul(reports["workstation_id"].map(escape_factor).fillna(1.0), axis=0)
     weights[["date", "zone_id", "workstation_id"]] = reports[["date", "zone_id", "workstation_id"]]
     long = weights.melt(
         id_vars=["date", "zone_id", "workstation_id"], var_name="defect_code", value_name="weight"
@@ -316,6 +324,7 @@ def build_defect_counts(
     shift_reports: pd.DataFrame,
     seed: int = 42,
     scrap_factors: pd.DataFrame | None = None,
+    escape_factor: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Assemble la table defect_counts : opérateurs + contrôleurs + retours client.
 
@@ -325,6 +334,7 @@ def build_defect_counts(
         seed : graine (même seed + mêmes rapports = mêmes défauts).
         scrap_factors : facteurs des scénarios [report_id, defect_code, factor] (voir
             defect_rates) ; None = usine « normale ».
+        escape_factor : poids des défauts échappés par poste (voir expected_defects).
 
     Sortie :
         DataFrame avec exactement les colonnes DEFECT_COUNT_COLUMNS,
@@ -335,7 +345,7 @@ def build_defect_counts(
     reports = _with_workstation_info(shift_reports, cfg)
     production = reports[reports["ws_type"] != "controle"]
     rates = defect_rates(production, quality, scrap_factors)
-    expected = expected_defects(production, rates)
+    expected = expected_defects(production, rates, escape_factor)
 
     df = pd.concat(
         [
@@ -423,6 +433,7 @@ def measure(
     cfg: dict,
     rng: np.random.Generator,
     d1_shift: pd.DataFrame | None = None,
+    bias_mm: np.ndarray | None = None,
 ) -> pd.DataFrame:
     """Transforme un plan de mesures en mesures : heure, Ø1, Ø2, instrument.
 
@@ -434,12 +445,15 @@ def measure(
         - Scénarios : d1_shift décale le réglage de Ø1 d'une machine un jour donné,
           en fraction de la demi-tolérance (0,5 -> μ monte de T/4). Mesure de l'opérateur
           ou du contrôleur : même pièce, même décalage.
+        - Scénarios : bias_mm = erreur de la personne qui mesure, ajoutée à Ø1 et Ø2
+          (la pièce n'a pas changé, c'est la mesure qui est fausse).
         - Arrondi à measurement_decimals décimales (résolution de l'instrument).
 
     Entrée :
         plan : sortie de operator_measurement_plan / controller_measurement_plan.
         cfg : configuration complète ; rng : générateur numpy.
         d1_shift : DataFrame [workstation_id, date, shift_frac] ou None.
+        bias_mm : tableau aligné sur plan (mm), ou None.
 
     Sortie :
         DataFrame avec exactement les colonnes MEASUREMENT_COLUMNS (même ordre que plan).
@@ -485,7 +499,10 @@ def measure(
                 [plan["origin_workstation_id"], pd.to_datetime(plan["date"])]
             )
             mu = mu + shift_of.reindex(keys).fillna(0.0).to_numpy() * half_tol
-        values[dim] = np.round(rng.normal(mu, sigma), quality["measurement_decimals"])
+        value = rng.normal(mu, sigma)
+        if bias_mm is not None:
+            value = value + bias_mm
+        values[dim] = np.round(value, quality["measurement_decimals"])
 
     return pd.DataFrame({
         "report_id": plan["report_id"].to_numpy(),
@@ -502,6 +519,7 @@ def build_measurements(
     shift_reports: pd.DataFrame,
     seed: int = 42,
     d1_shift: pd.DataFrame | None = None,
+    measurement_bias: dict[str, float] | None = None,
 ) -> pd.DataFrame:
     """Assemble la table measurements : autocontrôle des opérateurs + prélèvements du contrôle.
 
@@ -511,6 +529,8 @@ def build_measurements(
         seed : graine.
         d1_shift : dérive de Ø1 des scénarios [workstation_id, date, shift_frac] (voir measure) ;
             None = usine « normale ».
+        measurement_bias : {employee_id: erreur en mm} de la personne qui mesure
+            (auteur du rapport) ; None = instruments et méthodes justes.
 
     Sortie :
         DataFrame avec exactement les colonnes MEASUREMENT_COLUMNS,
@@ -525,7 +545,11 @@ def build_measurements(
         ],
         ignore_index=True,
     )
-    out = measure(plan, cfg, rng, d1_shift)
+    bias = None
+    if measurement_bias:
+        who = plan["report_id"].map(shift_reports.set_index("report_id")["employee_id"])
+        bias = who.map(measurement_bias).fillna(0.0).to_numpy()
+    out = measure(plan, cfg, rng, d1_shift, bias)
     return out.sort_values(["report_id", "measured_at"], ignore_index=True)
 
 

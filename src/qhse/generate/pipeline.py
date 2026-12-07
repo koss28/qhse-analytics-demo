@@ -6,8 +6,8 @@ Ordre (chaque étape a besoin des précédentes) :
     3. maintenance_events                  pannes (M12 plus fréquentes), préventif, casses M07
     4. arrêts de maintenance -> shift_reports (downtime_min ↑, qty_produced ↓)
     5. operator_interventions              changements d'outil, de série…
-    6. defect_counts, measurements         rebut et cotes (usure d'outil, M07, M12)
-    7. safety_events                       exposition normale + fatigue + pannes
+    6. defect_counts, measurements         rebut et cotes (scénarios 1, 2, 5–8, 10, 12)
+    7. safety_events                       exposition normale + scénarios 3, 4, 11
 
 with_scenarios=False donne l'usine « normale » (utile pour comparer et pour les tests).
 """
@@ -69,9 +69,21 @@ def generate_all(cfg: dict, seed: int = 42, with_scenarios: bool = True) -> dict
         factors.append(sc.m12_scrap_factors(cfg, reports))
     if "tool_wear" in active:
         factors.append(sc.tool_wear_factors(cfg, reports, interventions))
+    if "new_operator" in active:
+        factors.append(sc.new_operator_factors(cfg, reports))
+    if "month_end_rush" in active:
+        factors.append(sc.month_end_factors(cfg, reports))
+    if "supplier_change" in active:
+        factors.append(sc.supplier_change_factors(cfg, reports))
     scrap_factors = pd.concat(factors, ignore_index=True) if factors else None
-    defects = build_defect_counts(cfg, reports, seed, scrap_factors=scrap_factors)
-    measures = build_measurements(cfg, reports, seed, d1_shift=d1_shift)
+    escape = (
+        sc.unmeasured_escape_factor(cfg) if "late_detection_unmeasured" in active else None
+    )
+    defects = build_defect_counts(
+        cfg, reports, seed, scrap_factors=scrap_factors, escape_factor=escape
+    )
+    bias = sc.controller_bias(cfg) if "controller_bias" in active else None
+    measures = build_measurements(cfg, reports, seed, d1_shift=d1_shift, measurement_bias=bias)
 
     # 7. Santé-sécurité
     exposures = []
@@ -79,6 +91,8 @@ def generate_all(cfg: dict, seed: int = 42, with_scenarios: bool = True) -> dict
         exposures.append(sc.fatigue_exposure(cfg, reports, rng))
     if "corrective_maintenance_risk" in active:
         exposures.append(sc.corrective_maintenance_exposure(cfg, reports, maintenance, rng))
+    if "no_lockout_risk" in active:
+        exposures.append(sc.no_lockout_exposure(cfg, maintenance, rng))
     extra = pd.concat(exposures, ignore_index=True) if exposures else None
     safety = build_safety_events(cfg, reports, maintenance, seed, extra_exposure=extra)
 

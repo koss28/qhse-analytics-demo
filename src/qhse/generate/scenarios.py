@@ -7,7 +7,9 @@ au contrôle et chez le client, une panne de plus donne aussi un arrêt dans shi
 
 Modificateurs :
     scrap_factors   [report_id, defect_code, factor]       -> quality.build_defect_counts
+    escape_factor   {workstation_id: facteur}              -> quality.build_defect_counts
     d1_shift        [workstation_id, date, shift_frac]     -> quality.build_measurements
+    measurement_bias {employee_id: mm}                     -> quality.build_measurements
     mtbf_factor     {workstation_id: facteur}              -> maintenance.build_maintenance_events
     extra events    lignes de maintenance_events           -> maintenance.add_maintenance_events
     extra_exposure  [occurred_at, shift, workstation_id, person_id, source, kind_pool]
@@ -16,10 +18,16 @@ Modificateurs :
 Scénarios de ce module (numéros de docs/PLAN.md) :
     1  M07 : usure, Ø1 dérive vers le haut, rebut ↑ avant la casse.
     2  M12 : machine ancienne, pannes 2 × plus fréquentes, rebut × 2.
-    3  Fatigue : micro-blessures × 1,8 dans les 2 dernières heures de l'équipe.
+    3  Fatigue : micro-blessures et presqu'accidents × 1,8 dans les 2 dernières heures.
     4  Maintenance corrective : blessures × 3 pendant une panne et 24 h après.
     10 Usure d'outil : rebut × (1 + pente × équipes depuis le changement d'outil).
-Les scénarios 5–9, 11, 12 sont ajoutés en S8.
+    5  Nouvel opérateur : rebut × 3 pendant 4 semaines, puis courbe d'apprentissage.
+    6  Fin de mois : rebut + 30 % les 3 derniers jours ouvrés.
+    7  Nouveau fournisseur : bavures × 4 à l'ébavurage pendant 8 semaines (mois 14).
+    8  Contrôleur C : mesures trop hautes de 0,003 mm.
+    9  Leurre : le jour de la semaine n'a aucun effet sur les accidents (rien à générer).
+    11 Sans consignation : événements HSE du technicien × 4.
+    12 Postes sans autocontrôle : défauts échappés (contrôle final, client) × 3.
 Paramètres : bloc `scenarios` de config/plant.yaml.
 """
 
@@ -345,3 +353,134 @@ def corrective_maintenance_exposure(
     df["source"] = "panne"
     df["kind_pool"] = [injury_kinds] * len(df)
     return df[EXPOSURE_COLUMNS]
+
+
+# --- Scénario 5 : nouvel opérateur --------------------------------------------
+
+
+def learning_factor(
+    weeks: np.ndarray,
+    initial_factor: float,
+    plateau_weeks: float,
+    half_life_weeks: float,
+) -> np.ndarray:
+    """Facteur de rebut d'un débutant selon son ancienneté (courbe d'apprentissage).
+
+    Règles :
+        - Semaines 0 à plateau_weeks : facteur = initial_factor.
+        - Ensuite l'excès (facteur - 1) est divisé par 2 toutes les half_life_weeks :
+          facteur = 1 + (initial_factor - 1) × 0,5 ^ ((semaines - plateau) / half_life).
+
+    Entrée : weeks = ancienneté en semaines (tableau) ; paramètres du scénario.
+    Sortie : tableau de facteurs (≥ 1).
+
+    Exemple (3 ; 4 ; 4) : semaine 2 -> 3 ; semaine 8 -> 2 ; semaine 12 -> 1,5 ; semaine 40 -> ≈ 1.
+    """
+    excess = (initial_factor - 1) * 0.5 ** (np.maximum(weeks - plateau_weeks, 0) / half_life_weeks)
+    return 1 + excess
+
+
+def new_operator_factors(cfg: dict, shift_reports: pd.DataFrame) -> pd.DataFrame:
+    """Rebut du nouvel opérateur (tous codes) selon learning_factor, rapport par rapport."""
+    sc = cfg["scenarios"]["new_operator"]
+    hire_dates = {e["employee_id"]: pd.Timestamp(e["hire_date"]) for e in cfg["employees"]}
+    hire = hire_dates[sc["employee_id"]]
+    mine = shift_reports[shift_reports["employee_id"] == sc["employee_id"]]
+    weeks = (pd.to_datetime(mine["date"]) - hire).dt.days.to_numpy() / 7
+    factor = learning_factor(
+        weeks, sc["initial_factor"], sc["plateau_weeks"], sc["half_life_weeks"]
+    )
+    return pd.DataFrame({"report_id": mine["report_id"].to_numpy(), "defect_code": "*",
+                         "factor": factor})
+
+
+# --- Scénario 6 : rush de fin de mois -----------------------------------------
+
+
+def month_end_days(dates: pd.Series, n_days: int) -> set[pd.Timestamp]:
+    """Les n_days derniers jours ouvrés de chaque mois, parmi les dates données.
+
+    Exemple : mars 2024 (vendredi 29 = dernier jour ouvré) -> 27, 28 et 29 mars.
+    """
+    days = pd.Series(sorted(pd.to_datetime(dates).unique()))
+    last = days.groupby(days.dt.to_period("M")).tail(n_days)
+    return set(last)
+
+
+def month_end_factors(cfg: dict, shift_reports: pd.DataFrame) -> pd.DataFrame:
+    """Rebut × factor (tous codes) sur tous les rapports des derniers jours ouvrés du mois."""
+    sc = cfg["scenarios"]["month_end_rush"]
+    rush = month_end_days(shift_reports["date"], sc["last_working_days"])
+    ids = shift_reports.loc[pd.to_datetime(shift_reports["date"]).isin(rush), "report_id"]
+    return pd.DataFrame({"report_id": ids.to_numpy(), "defect_code": "*", "factor": sc["factor"]})
+
+
+# --- Scénario 7 : changement de fournisseur -----------------------------------
+
+
+def supplier_change_factors(cfg: dict, shift_reports: pd.DataFrame) -> pd.DataFrame:
+    """Défaut `defect_code` × factor sur les postes `ws_type`, pendant `weeks` semaines."""
+    sc = cfg["scenarios"]["supplier_change"]
+    ws_type = pd.DataFrame(cfg["workstations"]).set_index("workstation_id")["ws_type"]
+    start = pd.Timestamp(sc["start"])
+    end = start + pd.Timedelta(weeks=sc["weeks"])
+    dates = pd.to_datetime(shift_reports["date"])
+    hit = (shift_reports["workstation_id"].map(ws_type) == sc["ws_type"]) & dates.between(
+        start, end, inclusive="left"
+    )
+    return pd.DataFrame({"report_id": shift_reports.loc[hit, "report_id"].to_numpy(),
+                         "defect_code": sc["defect_code"], "factor": sc["factor"]})
+
+
+# --- Scénario 8 : biais d'un contrôleur ---------------------------------------
+
+
+def controller_bias(cfg: dict) -> dict[str, float]:
+    """{employee_id: biais en mm} : toutes les mesures du contrôleur C sont trop hautes."""
+    sc = cfg["scenarios"]["controller_bias"]
+    return {sc["employee_id"]: sc["bias_mm"]}
+
+
+# --- Scénario 11 : intervention sans consignation -----------------------------
+
+
+def no_lockout_exposure(
+    cfg: dict,
+    maintenance_events: pd.DataFrame,
+    rng: np.random.Generator,
+) -> pd.DataFrame:
+    """Événements HSE supplémentaires pour le technicien quand la consignation n'est pas faite.
+
+    Règles :
+        - Interventions terminées avec lockout_done = False (tous types).
+        - (factor - 1) × technician_rate_per_intervention événements en plus (Poisson),
+          pendant l'intervention, tous types d'événements (presqu'accidents compris :
+          « machine redémarrée pendant l'intervention »).
+        - Ainsi le taux d'événements par intervention est × factor sans consignation.
+
+    Sortie : DataFrame EXPOSURE_COLUMNS (source = "sans_consignation", kind_pool = None).
+    """
+    sc = cfg["scenarios"]["no_lockout_risk"]
+    rate = (sc["factor"] - 1) * cfg["safety"]["technician_rate_per_intervention"]
+    team = {e["employee_id"]: e["team"] for e in cfg["employees"]}
+    risky = maintenance_events[
+        ~maintenance_events["lockout_done"] & (maintenance_events["status"] == "termine")
+    ]
+    hit = risky.loc[risky.index.repeat(rng.poisson(rate, len(risky)))]
+    return pd.DataFrame({
+        "occurred_at": _uniform_times(hit["start_at"], hit["end_at"], rng).to_numpy(),
+        "shift": hit["technician_id"].map(team).to_numpy(),
+        "workstation_id": hit["workstation_id"].to_numpy(),
+        "person_id": hit["technician_id"].to_numpy(),
+        "source": "sans_consignation",
+        "kind_pool": None,
+    }, columns=EXPOSURE_COLUMNS).astype({"occurred_at": "datetime64[ns, Europe/Paris]"})
+
+
+# --- Scénario 12 : détection tardive sans autocontrôle ------------------------
+
+
+def unmeasured_escape_factor(cfg: dict) -> dict[str, float]:
+    """{poste: facteur} : les défauts des postes sans autocontrôle s'échappent plus souvent."""
+    sc = cfg["scenarios"]["late_detection_unmeasured"]
+    return dict.fromkeys(sc["workstation_ids"], sc["escape_factor"])
