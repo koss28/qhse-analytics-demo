@@ -6,18 +6,35 @@ Ce module relit la base et redonne à chaque colonne son vrai type pandas :
   - dates (date, hire_date…) -> datetime64 sans heure (minuit), pratique pour grouper ;
   - oui/non -> bool ; entiers pouvant être vides -> Int64 (entier « nullable »).
 
+Deux sources, mêmes tables, mêmes types :
+  - data/qhse.db (SQLite) : pour SQL et les notebooks, recréée en local ;
+  - data/app/*.parquet : copie compacte et typée, COMMITÉE dans git, lue par l'application
+    en ligne (pas de SQLite sur Streamlit Cloud). Parquet garde les types (fuseau horaire,
+    booléens, entiers vides) : pas besoin de restore_types à la relecture.
+
 Exemple :
-    from qhse.data import read_sqlite_tables
+    from qhse.data import read_app_tables, read_sqlite_tables
     t = read_sqlite_tables()               # data/qhse.db
     t["maintenance_events"]["start_at"].dt.hour   # heure de Paris, pas UTC
+    t = read_app_tables()                  # data/app/*.parquet, mêmes DataFrames
+
+Ligne de commande (après python -m qhse.generate et python -m qhse.load) :
+    python -m qhse.data            # data/qhse.db -> data/app/*.parquet
+    python -m qhse.data --check    # erreur si data/app ne correspond plus à la base
 """
 
+import argparse
 import sqlite3
 from pathlib import Path
 
 import pandas as pd
 
-from qhse.load import DEFAULT_DB_PATH, LOAD_ORDER
+from qhse.load import DEFAULT_DB_PATH, LOAD_ORDER, ROOT
+
+APP_DIR = ROOT / "data" / "app"
+# zstd : bonne compression et lecture rapide ; niveau fixé pour des fichiers reproductibles
+PARQUET_OPTIONS = {"engine": "pyarrow", "compression": "zstd", "compression_level": 9,
+                   "index": False}
 
 TIMEZONE = "Europe/Paris"
 
@@ -121,3 +138,96 @@ def read_sqlite_tables(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, pd.Da
             name: restore_types(pd.read_sql_query(f"SELECT * FROM {name}", con))
             for name in LOAD_ORDER
         }
+
+
+def export_app_tables(
+    tables: dict[str, pd.DataFrame],
+    app_dir: Path | str = APP_DIR,
+) -> dict[str, int]:
+    """Écrit chaque table en parquet (data/app/<table>.parquet) pour l'application.
+
+    Règles :
+      - une table = un fichier, nom de la table ;
+      - les tables doivent déjà être typées (read_sqlite_tables) : parquet enregistre le type
+        de chaque colonne avec les données ;
+      - les anciens fichiers .parquet du dossier sont supprimés d'abord : pas de table fantôme ;
+      - mêmes données -> mêmes octets (compression fixée, pas d'index, pas de date d'écriture),
+        donc git ne voit un changement que si les données changent.
+
+    Entrée : {table: DataFrame}, dossier de sortie.
+    Sortie : {table: taille du fichier en octets}.
+    Exemple : export_app_tables(read_sqlite_tables())["measurements"] -> ~ 400 000
+    """
+    app_dir = Path(app_dir)
+    app_dir.mkdir(parents=True, exist_ok=True)
+    for old in app_dir.glob("*.parquet"):
+        old.unlink()
+    sizes = {}
+    for name, df in tables.items():
+        path = app_dir / f"{name}.parquet"
+        df.to_parquet(path, **PARQUET_OPTIONS)
+        sizes[name] = path.stat().st_size
+    return sizes
+
+
+def read_app_tables(app_dir: Path | str = APP_DIR) -> dict[str, pd.DataFrame]:
+    """Lit les 11 tables parquet de data/app (sans Streamlit : réutilisable partout).
+
+    Entrée : dossier des fichiers parquet.
+    Sortie : {table: DataFrame}, dans l'ordre de chargement, types conservés.
+    Erreur : FileNotFoundError si une table manque (lancer python -m qhse.data).
+    """
+    app_dir = Path(app_dir)
+    missing = [name for name in LOAD_ORDER if not (app_dir / f"{name}.parquet").exists()]
+    if missing:
+        raise FileNotFoundError(f"tables absentes de {app_dir} : {', '.join(missing)} "
+                                "(lancer python -m qhse.data)")
+    return {name: pd.read_parquet(app_dir / f"{name}.parquet") for name in LOAD_ORDER}
+
+
+def tables_differences(
+    left: dict[str, pd.DataFrame],
+    right: dict[str, pd.DataFrame],
+) -> list[str]:
+    """Compare deux jeux de tables (valeurs ET types) ; liste vide = identiques.
+
+    Sert à vérifier que data/app correspond à la base ou aux données publiées.
+    Exemple : tables_differences(read_sqlite_tables(), read_app_tables()) -> []
+    """
+    problems = []
+    for name in sorted(set(left) | set(right)):
+        if name not in left or name not in right:
+            problems.append(f"{name} : table présente d'un seul côté")
+            continue
+        try:
+            pd.testing.assert_frame_equal(left[name], right[name], check_dtype=True)
+        except AssertionError as exc:
+            problems.append(f"{name} : {str(exc).splitlines()[0]}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> None:
+    """python -m qhse.data : exporte data/qhse.db vers data/app (ou vérifie avec --check)."""
+    parser = argparse.ArgumentParser(
+        prog="python -m qhse.data", description="Export de la base vers data/app/*.parquet"
+    )
+    parser.add_argument("--db", default=DEFAULT_DB_PATH, help="base SQLite (data/qhse.db)")
+    parser.add_argument("--app-dir", default=APP_DIR, help="dossier parquet (data/app)")
+    parser.add_argument("--check", action="store_true", help="vérifier sans écrire")
+    args = parser.parse_args(argv)
+
+    tables = read_sqlite_tables(args.db)
+    if args.check:
+        problems = tables_differences(tables, read_app_tables(args.app_dir))
+        if problems:
+            raise SystemExit("data/app n'est pas à jour :\n" + "\n".join(problems))
+        print(f"{args.app_dir} : à jour")
+        return
+    sizes = export_app_tables(tables, args.app_dir)
+    for name, size in sizes.items():
+        print(f"  {name:<24} {size / 1024:8.0f} Ko")
+    print(f"  {'total':<24} {sum(sizes.values()) / 1024:8.0f} Ko -> {args.app_dir}")
+
+
+if __name__ == "__main__":
+    main()

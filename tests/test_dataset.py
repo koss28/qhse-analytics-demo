@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 
 from qhse.config import load_plant_config
+from qhse.data import read_app_tables, read_sqlite_tables, tables_differences
 from qhse.dictionary import DICTIONARY_PATH, profile_markdown, read_tables, replace_profile
 from qhse.generate.checks import integrity_errors, scenario_indicators
 from qhse.generate.pipeline import generate_all
@@ -103,9 +104,24 @@ def test_normal_factory_shows_no_scenario(cfg):
 # --- Dictionnaire des données -----------------------------------------------------
 
 
-def test_data_dictionary_profile_up_to_date(published, tmp_path):
+@pytest.fixture(scope="module")
+def published_db(published, tmp_path_factory):
+    path = tmp_path_factory.mktemp("published") / "qhse.db"
+    load_tables(published, path)
+    return path
+
+
+def test_data_dictionary_profile_up_to_date(published_db):
     # Le profil chiffré de docs/data_dictionary.md doit décrire exactement les données publiées
-    load_tables(published, tmp_path / "qhse.db")
-    expected = profile_markdown(read_tables(tmp_path / "qhse.db"))
+    expected = profile_markdown(read_tables(published_db))
     doc = DICTIONARY_PATH.read_text(encoding="utf-8")
     assert replace_profile(doc, expected) == doc, "lancer python -m qhse.dictionary"
+
+
+# --- Fichiers de l'application (data/app, commités) -------------------------------
+
+
+def test_app_parquet_matches_published_data(published_db):
+    # data/app/*.parquet (lus par Streamlit en ligne) = données de la graine publiée
+    problems = tables_differences(read_sqlite_tables(published_db), read_app_tables())
+    assert problems == [], "lancer python -m qhse.data puis committer data/app"

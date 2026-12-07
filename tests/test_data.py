@@ -4,7 +4,15 @@ import pandas as pd
 import pytest
 
 from qhse.config import load_plant_config
-from qhse.data import measurements_with_parts, read_sqlite_tables, restore_types
+from qhse.data import (
+    export_app_tables,
+    main,
+    measurements_with_parts,
+    read_app_tables,
+    read_sqlite_tables,
+    restore_types,
+    tables_differences,
+)
 from qhse.generate.checks import integrity_errors
 from qhse.load import LOAD_ORDER
 
@@ -108,3 +116,59 @@ def test_measurements_with_parts_on_generated_data(one_year_db):
     assert (own["part_ref_x"] == own["part_ref_y"]).all()
     # Autocontrôle : processus capables, presque aucune mesure hors tolérance
     assert (auto["d1_pos"].abs() > 1).mean() < 0.01
+
+
+# --- Parquet pour l'application --------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def typed(one_year_db):
+    return read_sqlite_tables(one_year_db[0])
+
+
+def test_parquet_round_trip_keeps_values_and_types(typed, tmp_path):
+    sizes = export_app_tables(typed, tmp_path)
+    assert set(sizes) == set(LOAD_ORDER)
+    back = read_app_tables(tmp_path)
+    assert tables_differences(typed, back) == []
+    assert str(back["safety_events"]["occurred_at"].dt.tz) == "Europe/Paris"
+
+
+def test_parquet_export_is_byte_reproducible(typed, tmp_path):
+    export_app_tables(typed, tmp_path / "a")
+    export_app_tables(typed, tmp_path / "b")
+    for name in LOAD_ORDER:
+        a = (tmp_path / "a" / f"{name}.parquet").read_bytes()
+        assert a == (tmp_path / "b" / f"{name}.parquet").read_bytes(), name
+
+
+def test_parquet_export_removes_old_files(typed, tmp_path):
+    (tmp_path / "ancienne_table.parquet").write_bytes(b"x")
+    export_app_tables(typed, tmp_path)
+    assert not (tmp_path / "ancienne_table.parquet").exists()
+
+
+def test_read_app_tables_missing(tmp_path):
+    with pytest.raises(FileNotFoundError, match="python -m qhse.data"):
+        read_app_tables(tmp_path)
+
+
+def test_tables_differences_detects_changes(typed):
+    changed = {name: df.copy() for name, df in typed.items()}
+    changed["zones"].loc[0, "name"] = "Autre"
+    changed["safety_events"]["days_lost"] = changed["safety_events"]["days_lost"].astype(float)
+    del changed["parts"]
+    problems = tables_differences(typed, changed)
+    assert [p.split(" : ")[0] for p in problems] == ["parts", "safety_events", "zones"]
+
+
+def test_cli_export_then_check(one_year_db, tmp_path, capsys):
+    db, app = str(one_year_db[0]), str(tmp_path / "app")
+    main(["--db", db, "--app-dir", app])
+    main(["--db", db, "--app-dir", app, "--check"])
+    assert "à jour" in capsys.readouterr().out
+    t = read_app_tables(app)
+    t["zones"].loc[0, "name"] = "Autre"
+    t["zones"].to_parquet(tmp_path / "app" / "zones.parquet", index=False)
+    with pytest.raises(SystemExit, match="zones"):
+        main(["--db", db, "--app-dir", app, "--check"])
