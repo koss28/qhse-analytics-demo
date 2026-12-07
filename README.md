@@ -11,6 +11,8 @@ d'une usine de micromécanique imaginaire, « MicroMéca Demo » (22 postes de t
 - Analyses : Pareto, cartes de contrôle (SPC), Cp/Cpk, MTBF/MTTR, TF/TG, corrélations
 - Tableau de bord Streamlit
 
+👉 **Le guide en ligne : [Guide statistique de l'atelier](https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/)** (en construction, un chapitre après l'autre)
+
 ⚠️ Toutes les données, personnes et références sont inventées.
 
 ### Données
@@ -32,6 +34,8 @@ streamlit run dashboard/app.py        # le guide, en local
 ## 🇬🇧 Overview
 QHSE analytics (quality, maintenance, safety) on **two years of fully synthetic data**
 from a fictional micromechanics plant, "MicroMéca Demo" (22 workstations, 2 shifts + day shift).
+
+👉 **Live app: [Guide statistique de l'atelier](https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/)** (in French, work in progress)
 
 All data, people and references are fictional.
 
