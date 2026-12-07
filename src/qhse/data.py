@@ -57,6 +57,55 @@ def restore_types(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def measurements_with_parts(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Mesures complétées par la pièce mesurée, ses tolérances et la position dans la tolérance.
+
+    Pourquoi : measurements ne stocke pas la pièce. Il faut la retrouver, et le piège est le
+    contrôleur : la pièce qu'il mesure n'est PAS celle de son propre rapport (C01), mais celle
+    que fabriquait le poste d'origine ce jour-là, dans cette équipe.
+
+    Étapes :
+      A. rattacher chaque mesure à son rapport (date, équipe, poste qui mesure) ;
+      B. retrouver le rapport du poste d'ORIGINE, même date, même équipe -> sa part_ref
+         (pour l'autocontrôle, c'est le même rapport) ;
+      C. ajouter nominal et tolérances de la pièce ;
+      D. d1_pos / d2_pos = (mesure - milieu de tolérance) / demi-tolérance :
+         0 = milieu, ±1 = limites, |pos| > 1 = hors tolérance. Comparable entre pièces.
+
+    Entrée : tables de read_sqlite_tables (ou de generate_all).
+    Sortie : DataFrame measurements + [date, shift, measured_by_ws, part_ref, d1_nominal,
+             d1_tol_low, d1_tol_high, d2_…, d1_pos, d2_pos], même ordre de lignes.
+    Exemple : d1 = 4,005 sur AX-1042 (4 ± 0,010) -> d1_pos = 0,5.
+    """
+    reports = tables["shift_reports"]
+
+    # A. Rapport de la personne qui mesure
+    m = tables["measurements"].merge(
+        reports[["report_id", "date", "shift", "workstation_id"]].rename(
+            columns={"workstation_id": "measured_by_ws"}
+        ),
+        on="report_id", how="left", validate="many_to_one",
+    )
+
+    # B. Pièce du poste d'origine (un seul rapport par poste équipé, jour et équipe)
+    origin_parts = reports[["workstation_id", "date", "shift", "part_ref"]].drop_duplicates(
+        ["workstation_id", "date", "shift"]
+    ).rename(columns={"workstation_id": "origin_workstation_id"})
+    m = m.merge(origin_parts, on=["origin_workstation_id", "date", "shift"], how="left",
+                validate="many_to_one")
+
+    # C. Nominal et tolérances
+    m = m.merge(tables["parts"].drop(columns=["designation", "unit_cost_eur"]), on="part_ref",
+                how="left", validate="many_to_one")
+
+    # D. Position dans la tolérance
+    for d in ("d1", "d2"):
+        low = m[f"{d}_nominal"] + m[f"{d}_tol_low"]
+        high = m[f"{d}_nominal"] + m[f"{d}_tol_high"]
+        m[f"{d}_pos"] = (m[d] - (low + high) / 2) / ((high - low) / 2)
+    return m
+
+
 def read_sqlite_tables(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, pd.DataFrame]:
     """Lit les 11 tables de la base et rétablit leurs types (restore_types).
 

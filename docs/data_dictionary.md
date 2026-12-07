@@ -186,7 +186,9 @@ Une ligne = **une pièce mesurée** (Ø1 et Ø2). Pas de clé naturelle (numéro
 - **autocontrôle** : 5 mesures par équipe, par l'opérateur, sur son poste (`origin` = poste du
   rapport) ; **contrôle** : 8 mesures par équipe au poste C01, pièces de plusieurs machines ;
 - M09 et M10 ne sont **pas** mesurés : pas de carte de contrôle possible pour ces postes ;
-- la pièce mesurée est `part_ref` du rapport de fabrication ; écart au nominal = `d1 - d1_nominal`.
+- la pièce mesurée n'est pas stockée : c'est `part_ref` du rapport du **poste d'origine**, même date, même
+  équipe. Piège : pour une mesure du contrôleur, la pièce de **son** rapport (C01) est une autre pièce.
+  `qhse.data.measurements_with_parts` fait la jointure et calcule la position dans la tolérance.
 
 ---
 
@@ -237,7 +239,7 @@ Une ligne = **un événement santé-sécurité déclaré**. Clé : `event_id`.
 | `injury_nature` | TEXT | coupure, contusion, pincement_ecrasement, lombalgie_tms, brulure, corps_etranger, autre | Nature de la lésion (si blessure). |
 | `severity` | INTEGER | 1 (léger) … 4 (grave) | Gravité. |
 | `days_lost` | INTEGER | jours ; 0 sans arrêt ; vide sans blessé | Jours d'arrêt. |
-| `linked_maintenance_id` | INTEGER | → `maintenance_events`, vide possible | Intervention sur le même poste dans les ±24 h. |
+| `linked_maintenance_id` | INTEGER | → `maintenance_events`, vide possible | Intervention sur le même poste, de 24 h avant son début à 24 h après sa fin. |
 | `immediate_actions` | TEXT | phrase courte | Mesures immédiates. |
 | `witnesses` | TEXT | vide | Prévu, non généré. |
 | `root_cause_analysis` | TEXT | « Arbre des causes réalisé » ou vide | Analyse faite (accidents avec arrêt). |
