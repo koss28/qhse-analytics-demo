@@ -173,6 +173,58 @@ maintenance:
   # Contrôle de la première pièce exigé après ces actions, ou si le symptôme est « precision »
   first_piece_check_actions: [reglage, remplacement_piece]
 
+# Paramètres du générateur santé-sécurité (safety_events) — situation « normale »,
+# les scénarios (fatigue, maintenance corrective, LOTO) sont ajoutés en S7–S8.
+safety:
+  # Événements par rapport « Fin de poste » (une personne × une équipe sur un poste), Poisson
+  base_rate_per_shift: 0.007
+  risk_by_ws_type:            # multiplicateur selon le poste
+    machine: 1.0
+    rectification: 1.0
+    ebavurage: 1.4            # manuel, outils coupants
+    polissage: 1.2
+    sablage: 1.2
+    gravage: 0.6
+    assemblage: 0.8
+    controle: 0.3
+  technician_rate_per_intervention: 0.02   # événement pendant une intervention de maintenance
+  link_window_hours: 24       # linked_maintenance_id : intervention sur le poste à ± 24 h
+  # Pyramide de Bird : répartition des types d'événements
+  kind_weights:
+    situation_dangereuse: 0.28
+    presqu_accident: 0.30
+    soins: 0.24
+    accident_sans_arret: 0.12
+    accident_arret: 0.06
+  injury_kinds: [soins, accident_sans_arret, accident_arret]   # avec victime et blessure
+  # Saisie : l'opérateur n'a que le bouton « situation dangereuse » ; le reste est saisi par HSE
+  self_reported_kinds: [situation_dangereuse]
+  body_part_weights:
+    main_doigt: 0.45
+    oeil: 0.12
+    bras: 0.10
+    dos: 0.10
+    pied: 0.08
+    jambe: 0.05
+    tete: 0.05
+    autre: 0.05
+  injury_nature_weights:      # « oeil » donne toujours « corps_etranger »
+    coupure: 0.35
+    contusion: 0.20
+    pincement_ecrasement: 0.12
+    lombalgie_tms: 0.10
+    brulure: 0.08
+    corps_etranger: 0.08
+    autre: 0.07
+  # Gravité 1–4 (pour presqu'accident / situation dangereuse : gravité potentielle)
+  severity_weights:
+    situation_dangereuse: {1: 0.6, 2: 0.4}
+    presqu_accident: {1: 0.4, 2: 0.4, 3: 0.2}
+    soins: {1: 1.0}
+    accident_sans_arret: {2: 1.0}
+    accident_arret: {3: 0.8, 4: 0.2}
+  days_lost: {median: 10, sigma: 0.9}   # accident_arret : log-normale, au moins 1 jour
+
 # --- Référentiels -------------------------------------------------------------
 
 zones:

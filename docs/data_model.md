@@ -4,7 +4,7 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-12-07 (measurements.origin_workstation_id; параметры quality, interventions, maintenance).
+Версия: 2026-12-07 (measurements.origin_workstation_id; значения body_part / injury_nature; параметры quality, interventions, maintenance, safety).
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -149,7 +149,7 @@
 | kind | выбор | accident_arret, accident_sans_arret, soins, presqu_accident, situation_dangereuse |
 | description | текст + фото | text |
 | victim_id | выбор из списка, видит только HSE | FK, nullable |
-| body_part, injury_nature | списки | enum |
+| body_part, injury_nature | списки | enum: body_part — main_doigt, oeil, bras, dos, pied, jambe, tete, autre; injury_nature — coupure, contusion, pincement_ecrasement, lombalgie_tms, brulure, corps_etranger, autre |
 | severity | шкала | 1–4 |
 | days_lost | дописывается позже | int, nullable |
 | linked_maintenance_id | авто-подсказка: ремонт на этом месте ±24 ч, подтвердить | FK, nullable |
@@ -210,6 +210,11 @@
 | maintenance.preventive_every_weeks, amelioration_per_year | dict, float | профилактика каждые N недель (сдвиг графика свой у каждого поста); улучшения ~ Poisson |
 | maintenance.response_mean_min, duration_min | float, dict kind → {median, sigma} | задержка до начала ремонта (экспонента) и длительность (лог-нормальная) |
 | maintenance.machine_stopped_prob, lockout_prob, symptom_weights, action_weights, spare_parts, first_piece_check_actions | dict, list | содержание ремонта; проверка первой детали — после reglage / remplacement_piece или при симптоме precision. Остановки станка добавляются в `shift_reports.downtime_min`, `qty_produced` уменьшается пропорционально |
+| safety.base_rate_per_shift, risk_by_ws_type | float, dict | события на смену человека на посту ~ Poisson(0.007 × риск поста: ebavurage 1.4 … controle 0.3) |
+| safety.technician_rate_per_intervention | float | 0.02 — событие с техником во время ремонта |
+| safety.kind_weights, injury_kinds, self_reported_kinds | dict, list | пирамида Бёрда; травма (victim, body_part, injury_nature) только у soins / accident_sans_arret / accident_arret; оператор сам вводит только situation_dangereuse, остальное — HSE |
+| safety.body_part_weights, injury_nature_weights, severity_weights, days_lost | dict | характер травмы; тяжесть 1–4 (для presqu_accident / situation_dangereuse — потенциальная); дни нетрудоспособности: accident_arret — лог-нормальная (медиана 10), soins / sans_arret — 0 |
+| safety.link_window_hours | float | 24 — `linked_maintenance_id`: ремонт на этом посту в окне ±24 ч (ближайший по началу) |
 
 ---
 
