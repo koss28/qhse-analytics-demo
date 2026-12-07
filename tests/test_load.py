@@ -1,6 +1,5 @@
 """Tests du chargement dans SQLite (sql/schema.sql, qhse.load)."""
 
-import copy
 import datetime as dt
 import sqlite3
 
@@ -8,23 +7,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from qhse.config import load_plant_config
-from qhse.generate.pipeline import generate_all, write_all
+from qhse.generate.pipeline import write_all
 from qhse.load import LOAD_ORDER, load_tables, main, prepare_for_sqlite, read_csv_dir
 
 
 @pytest.fixture(scope="module")
-def tables():
-    cfg = copy.deepcopy(load_plant_config())
-    cfg["period"]["years"] = 1
-    return generate_all(cfg, seed=42)
+def tables(one_year_tables):
+    return one_year_tables  # tests/conftest.py : 1 an, graine 42
 
 
 @pytest.fixture(scope="module")
-def db(tables, tmp_path_factory):
-    path = tmp_path_factory.mktemp("db") / "qhse.db"
-    counts = load_tables(tables, path)
-    return path, counts
+def db(one_year_db):
+    return one_year_db
 
 
 def query(path, sql):
