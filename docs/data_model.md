@@ -4,7 +4,7 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-12-07 (параметры quality: брак, контроль, возвраты клиента, автоконтроль Ø1/Ø2).
+Версия: 2026-12-07 (measurements.origin_workstation_id; параметры quality, interventions, maintenance).
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -203,6 +203,13 @@
 | quality.client_return_prob, quality.client_return_mean_qty | float, int | возврат от клиента: 2 % отчётов C02, партия 1 + Poisson(20), detection_stage = client, origin — производство за 30 дней до |
 | quality.capability | dict workstation_id → {cp, k} | какие посты делают автоконтроль Ø1/Ø2 (остальные не измеряют) и с какой воспроизводимостью: σ = T/(6·cp), μ = центр допуска + k·T/2, Cpk = cp·(1−\|k\|) |
 | quality.measurements_per_shift, measurement_decimals, instrument | int, int, str | 5 замеров за смену, равномерно по смене; точность 0,0001 мм; «Comparateur électronique» |
+| quality.controller_measurements | dict workstation_id → int | выборочный контроль: C01 измеряет 8 деталей за смену со станков с автоконтролем, работавших в ту же смену (`origin_workstation_id`) |
+| interventions.tool_life_shifts, tool_life_cv | dict ws_type → float, float | срок жизни инструмента в сменах (гамма: machine 6, rectification 12, gravage 40; CV 0.3) → `changement_outil` |
+| interventions.reglage_prob, nettoyage_prob, nettoyage_end_of_week_prob, autre_prob | dict, float | вероятности за смену; уборка в последний рабочий день недели 0.8. `changement_serie` не тянется случайно — выводится из смены `part_ref` |
+| maintenance.failure_weibull | dict ws_type → {shape, scale_h} | наработка между поломками в часах смен (Вейбулл); после ремонта — как новый. Контроль (C01/C02) не ломается |
+| maintenance.preventive_every_weeks, amelioration_per_year | dict, float | профилактика каждые N недель (сдвиг графика свой у каждого поста); улучшения ~ Poisson |
+| maintenance.response_mean_min, duration_min | float, dict kind → {median, sigma} | задержка до начала ремонта (экспонента) и длительность (лог-нормальная) |
+| maintenance.machine_stopped_prob, lockout_prob, symptom_weights, action_weights, spare_parts, first_piece_check_actions | dict, list | содержание ремонта; проверка первой детали — после reglage / remplacement_piece или при симптоме precision. Остановки станка добавляются в `shift_reports.downtime_min`, `qty_produced` уменьшается пропорционально |
 
 ---
 

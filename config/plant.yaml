@@ -115,6 +115,64 @@ quality:
     R01: {cp: 1.80, k: 0.10}
     R02: {cp: 2.00, k: -0.15}
 
+# Paramètres des interventions de l'opérateur (operator_interventions), par équipe
+interventions:
+  # Durée de vie d'un outil, en équipes travaillées sur le poste (loi gamma : moyenne, CV).
+  # Type absent = pas de changement d'outil (ébavurage, sablage…).
+  tool_life_shifts:
+    machine: 6          # plaquettes, forets, outils de forme
+    rectification: 12   # meule (dressage / changement)
+    gravage: 40         # lentille, buse
+  tool_life_cv: 0.3
+  reglage_prob:          # probabilité d'un réglage pendant l'équipe, par ws_type
+    machine: 0.15
+    rectification: 0.10
+    ebavurage: 0.05
+    polissage: 0.05
+    sablage: 0.03
+    gravage: 0.08
+    assemblage: 0.05
+  nettoyage_prob: 0.05              # un jour ordinaire
+  nettoyage_end_of_week_prob: 0.80  # dernier jour ouvré de la semaine : grand nettoyage
+  autre_prob: 0.01
+
+# Paramètres des interventions de maintenance (maintenance_events)
+maintenance:
+  # Temps de fonctionnement entre pannes (heures d'équipe), loi de Weibull, par ws_type.
+  # shape > 1 : usure (le risque augmente avec l'âge depuis la dernière réparation).
+  failure_weibull:
+    machine: {shape: 1.5, scale_h: 170}
+    rectification: {shape: 1.5, scale_h: 250}
+    ebavurage: {shape: 1.2, scale_h: 400}
+    polissage: {shape: 1.2, scale_h: 400}
+    sablage: {shape: 1.2, scale_h: 350}
+    gravage: {shape: 1.2, scale_h: 500}
+    assemblage: {shape: 1.2, scale_h: 600}
+  preventive_every_weeks:            # périodicité de la maintenance préventive
+    machine: 4
+    rectification: 4
+    ebavurage: 12
+    polissage: 12
+    sablage: 8
+    gravage: 12
+    assemblage: 12
+  amelioration_per_year: 1.0         # améliorations par poste et par an (Poisson)
+  response_mean_min: 20              # délai moyen entre la panne et le début de l'intervention
+  duration_min:                      # durée de l'intervention : loi log-normale (médiane, sigma)
+    panne: {median: 90, sigma: 0.8}
+    preventif: {median: 120, sigma: 0.3}
+    amelioration: {median: 240, sigma: 0.5}
+  machine_stopped_prob: {panne: 0.85, preventif: 1.0, amelioration: 1.0}
+  lockout_prob: {panne: 0.85, preventif: 0.95, amelioration: 0.95}   # consignation (LOTO)
+  symptom_weights: {bruit: 0.20, fuite: 0.15, casse: 0.20, electrique: 0.15, precision: 0.20, autre: 0.10}
+  action_weights:
+    panne: {remplacement_piece: 0.40, reglage: 0.30, graissage: 0.10, nettoyage: 0.10, autre: 0.10}
+    preventif: {graissage: 0.40, nettoyage: 0.30, reglage: 0.20, remplacement_piece: 0.10}
+    amelioration: {autre: 0.60, remplacement_piece: 0.40}
+  spare_parts: [roulement, courroie, capteur, joint, contacteur, pince de serrage, fusible, vérin]
+  # Contrôle de la première pièce exigé après ces actions, ou si le symptôme est « precision »
+  first_piece_check_actions: [reglage, remplacement_piece]
+
 # --- Référentiels -------------------------------------------------------------
 
 zones:
