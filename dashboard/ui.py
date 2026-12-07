@@ -24,6 +24,16 @@ BLOCKS = [
 ]
 
 
+def fr(value: float, decimals: int = 1, sign: bool = False, unit: str = "") -> str:
+    """Nombre écrit à la française : virgule décimale, espace des milliers, unité éventuelle.
+
+    Ne formater que le NOMBRE (jamais une phrase entière : ses points deviendraient des virgules).
+    Exemples : fr(1234.5) -> '1 234,5' ; fr(0.15, 0, sign=True, unit=" %") -> '+0 %'
+    """
+    text = f"{value:{'+' if sign else ''},.{decimals}f}"
+    return text.replace(",", " ").replace(".", ",") + unit
+
+
 def page_setup(title: str) -> None:
     """Configure l'onglet du navigateur ; à appeler en PREMIER dans chaque page.
 

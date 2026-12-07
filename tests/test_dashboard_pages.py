@@ -109,3 +109,22 @@ def test_chapter1_shift_increases_scrap():
     centered = _out_pct(at, 1)
     at.slider[1].set_value(8.0).run()  # moyenne décalée de 8 µm vers la limite
     assert _out_pct(at, 1) > centered
+
+
+def test_chapter1_application_block():
+    at = run_page(get_chapter(1).path)
+    conclusion = next(m.value for m in at.markdown if m.value.startswith("**Conclusion.**"))
+    assert "M04" in conclusion and "M12" in conclusion
+    assert "fois plus" in conclusion
+    assert len(at.dataframe[0].value) == 2
+    at.selectbox[1].set_value("M08").run()  # autre comparaison : la page reste valide
+    assert not at.exception
+    assert list(at.dataframe[0].value.index) == ["M04", "M08"]
+
+
+def test_french_number_format():
+    from ui import fr
+
+    assert fr(1234.5) == "1 234,5"
+    assert fr(0.153, 0, sign=True, unit=" %") == "+0 %"
+    assert fr(-2.25, 2, unit=" µm") == "-2,25 µm"

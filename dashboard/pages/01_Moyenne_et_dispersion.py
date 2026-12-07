@@ -7,13 +7,23 @@ Calculs : qhse.metrics (indicateurs), qhse.simulation (pièces simulées), qhse.
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_measurements, load_tables
 from qhse import plots
-from qhse.metrics import expected_out_of_tolerance_pct, out_of_tolerance_pct, summary_stats
+from qhse.metrics import (
+    expected_out_of_tolerance_pct,
+    group_dispersion,
+    out_of_tolerance_pct,
+    scrap_rate_pct,
+    summary_stats,
+)
 from qhse.simulation import simulate_normal
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
+    fr,
     page_setup,
     question_block,
     show_chart,
@@ -70,10 +80,10 @@ for name, parts, sigma, mean in (("Tour A", parts_a, SIGMA_A, 0.0),
     expected = expected_out_of_tolerance_pct(mean, sigma, -TOL, TOL)
     cols = st.columns(4)
     cols[0].markdown(f"**{name}**")
-    cols[1].metric("Moyenne", f"{stats['mean']:+.1f} µm".replace(".", ","))
-    cols[2].metric("Écart-type σ", f"{stats['std']:.1f} µm".replace(".", ","))
-    cols[3].metric("Hors tolérance", f"{observed:.1f} %".replace(".", ","),
-                   help=f"Attendu en théorie : {expected:.2f} %".replace(".", ","))
+    cols[1].metric("Moyenne", fr(stats["mean"], 1, sign=True, unit=" µm"))
+    cols[2].metric("Écart-type σ", fr(stats["std"], 1, unit=" µm"))
+    cols[3].metric("Hors tolérance", fr(observed, 1, unit=" %"),
+                   help=f"Attendu en théorie : {fr(expected, 2)} %")
 
 st.success(
     "**À retenir.** La moyenne dit **où** la machine vise ; l'écart-type σ dit **si elle tient "
@@ -105,7 +115,72 @@ st.caption("Φ : la loi normale « centrée réduite » (tables statistiques, ou
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : les 12 machines de l'atelier, leurs moyennes et leurs σ, et les "
-        "deux tours qui illustrent cette question dans les vraies données.")
+st.markdown(
+    "Données : l'**autocontrôle** des 12 machines (5 pièces mesurées par équipe, 2 ans). "
+    "Les pièces n'ont pas toutes la même tolérance : on exprime donc chaque diamètre d1 par sa "
+    "**position dans la tolérance**, en % de la demi-tolérance : 0 % = milieu de la tolérance, "
+    "± 100 % = limites. Ainsi, toutes les machines se comparent sur la même échelle."
+)
+
+# A. Mesures d'autocontrôle (le contrôleur mélange plusieurs machines : exclu ici)
+measurements = load_measurements()
+auto = measurements[measurements["measured_by_ws"] == measurements["origin_workstation_id"]]
+auto = auto.assign(d1_pct=100 * auto["d1_pos"])
+by_machine = group_dispersion(auto, "d1_pct", "origin_workstation_id", -100, 100)
+tables = load_tables()
+scrap = scrap_rate_pct(tables["shift_reports"], tables["defect_counts"])
+by_machine["scrap_pct"] = scrap.reindex(by_machine.index)
+
+# B. Toutes les machines : σ sur la même échelle
+pair_default = ("M04", "M12")
+st.markdown("**Dispersion σ de chaque machine** (en % de la demi-tolérance)")
+show_chart(plots.bar_ranking(list(by_machine.index), list(by_machine["std"]),
+                             "σ de d1 (% de la demi-tolérance)", highlight=pair_default,
+                             value_format=".0f"))
+
+# C. Deux machines côte à côte
+machines = list(by_machine.index)
+c1, c2 = st.columns(2)
+first = c1.selectbox("Machine 1", machines, index=machines.index(pair_default[0]))
+second = c2.selectbox("Machine 2", machines, index=machines.index(pair_default[1]))
+groups = {name: auto.loc[auto["origin_workstation_id"] == name, "d1_pct"]
+          for name in dict.fromkeys([first, second])}
+fig = plots.histogram_panels(groups, "position de d1 dans la tolérance (%)", (-110, 110), 4.0)
+plots.add_center(fig, 0, "Milieu")
+plots.add_limits(fig, -100, 100)
+show_chart(fig)
+table = by_machine.loc[list(groups), ["n", "mean", "std", "out_pct", "scrap_pct"]]
+st.dataframe(
+    table.rename(columns={"n": "mesures", "mean": "moyenne (%)", "std": "σ (%)",
+                          "out_pct": "mesures hors tol. (%)", "scrap_pct": "rebut total (%)"}),
+    column_config={c: st.column_config.NumberColumn(format="%.2f")
+                   for c in ["moyenne (%)", "σ (%)", "mesures hors tol. (%)", "rebut total (%)"]},
+)
+
+# D. Conclusion : calculée sur la paire de référence, quel que soit le choix ci-dessus
+a, b = (by_machine.loc[m] for m in pair_default)
+st.markdown(
+    f"**Conclusion.** {pair_default[0]} et {pair_default[1]} visent au même endroit : moyenne "
+    f"{fr(a['mean'], 0, sign=True)} % et {fr(b['mean'], 0, sign=True)} % (toutes deux un peu "
+    f"au-dessus du milieu). Mais {pair_default[1]} est plus dispersée : σ = {fr(b['std'], 0)} % "
+    f"contre {fr(a['std'], 0)} %. Résultat : un rebut total de {fr(b['scrap_pct'], 2)} % contre "
+    f"{fr(a['scrap_pct'], 2)} %, soit {fr(b['scrap_pct'] / a['scrap_pct'], 1)} fois plus. "
+    f"Pour réduire ce rebut, recentrer ne suffit pas : il faut réduire la dispersion de "
+    f"{pair_default[1]} (usure, jeu, vibrations…)."
+)
+m07 = by_machine.loc["M07"]
+st.info(
+    f"**À surveiller : M07.** Avec sa moyenne et son σ, une cloche normale prévoit "
+    f"{fr(m07['expected_pct'], 2)} % de mesures hors tolérance ; on en observe "
+    f"{fr(m07['out_pct'], 2)} %. Un σ calculé sur deux ans mélange des périodes calmes et des "
+    "périodes où la machine dérive : il ne décrit aucune des deux. Repérer ces périodes, c'est "
+    "le rôle des cartes de contrôle (chapitre 4)."
+)
+data_note()
+common_mistake(
+    "Juger une machine sur sa moyenne seule. Une moyenne au nominal ne garantit rien : c'est σ "
+    "qui dit combien de pièces sortent. Et comparer des σ en µm entre pièces de tolérances "
+    "différentes : 3 µm, c'est peu sur ± 10 µm et beaucoup sur ± 5 µm."
+)
 
 footer(CHAPTER)
