@@ -2,9 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S6**: generate/safety.py
+- Следующая сессия: **S7**: generate/scenarios.py (закономерности 1–4, 10)
 - Блокеры: нет
-- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 52 700 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 57 500 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 190; порядок генерации: shift_reports → maintenance → apply_maintenance_downtime → quality, interventions (CLI в S8)
+- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 52 700 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 57 500 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 190, safety_events ≈ 139; порядок генерации: shift_reports → maintenance → apply_maintenance_downtime → quality, interventions, safety (CLI в S8); в S8 проверить пирамиду Бёрда на seed 42 (сейчас 19 accident_arret из 139 — редкий хвост, в среднем ~9)
 - План v2 (07.12.2026): с S13 анализ = интерактивный учебник «Guide statistique de l'atelier» (11 глав), 48 сессий, финиш ~07.03.2027
 
 ## Цель проекта
@@ -74,7 +74,7 @@ qhse-analytics-demo/
 
 ### W3 — обслуживание, ремонты, охрана труда, сценарии
 - [x] **S5** `generate/interventions.py` (замена инструмента, réglage, changement de série по частотам) + `maintenance.py` (отказы по Вейбуллу, превентив, статусы, LOTO, проверка первой детали, operator_id из shift_reports).
-- [ ] **S6** `generate/safety.py`: события по Пуассону, типы, часть тела, тяжесть, дни; `linked_maintenance_id`, если на этом месте шёл ремонт ±24 ч.
+- [x] **S6** `generate/safety.py`: события по Пуассону, типы, часть тела, тяжесть, дни; `linked_maintenance_id`, если на этом месте шёл ремонт ±24 ч.
 - [ ] **S7** `generate/scenarios.py`: закономерности 1–4 и 10.
 - [ ] **S8** Закономерности 5–9, 11, 12; seed; CLI `python -m qhse.generate --seed 42 --years 2`. Описать в `docs/scenarios.md`.
 
