@@ -128,3 +128,30 @@ def test_french_number_format():
     assert fr(1234.5) == "1 234,5"
     assert fr(0.153, 0, sign=True, unit=" %") == "+0 %"
     assert fr(-2.25, 2, unit=" µm") == "-2,25 µm"
+
+
+# --- Chapitre 2 ----------------------------------------------------------------------------
+
+
+def _metric(at, label):
+    return next(m.value for m in at.metric if m.label == label)
+
+
+def test_chapter2_default_says_recenter():
+    at = run_page(get_chapter(2).path)
+    assert _metric(at, "Cp") == "1,33" and _metric(at, "Cpk") == "0,93"
+    assert "Recentrer" in at.warning[0].value
+
+
+def test_chapter2_centering_reaches_cp():
+    at = run_page(get_chapter(2).path)
+    at.slider[1].set_value(0.0).run()  # moyenne au milieu
+    assert _metric(at, "Cpk") == _metric(at, "Cp")
+    assert "Capable" in at.success[0].value
+
+
+def test_chapter2_too_much_dispersion():
+    at = run_page(get_chapter(2).path)
+    at.slider[0].set_value(4.5).run()
+    assert "Réduire la dispersion" in at.error[0].value
+    assert "non capable" in _metric(at, "Verdict")
