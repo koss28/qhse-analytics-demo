@@ -1,5 +1,5 @@
-# Dépendances directes du projet (les sous-dépendances sont installées par pip).
-# Installation : pip install -r requirements.txt
+# Dépendances de l'APPLICATION (lues aussi par Streamlit Community Cloud) : le strict nécessaire.
+# Développement (notebooks, tests, lint) : pip install -r requirements-dev.txt
 
 # Données et calcul
 numpy==2.5.5
@@ -9,17 +9,9 @@ PyYAML==6.0.4
 holidays==0.109
 pyarrow==26.0.1          # fichiers parquet (data/app) lus par l'application
 
-# Visualisation et tableau de bord
-matplotlib==3.11.2
+# Tableau de bord
 plotly==7.2.0
 streamlit==1.67.0
-
-# Notebooks
-jupyter==1.1.1
-
-# Qualité du code
-pytest==9.2.0
-ruff==0.17.6
 
 # Le projet lui-même (paquet qhse dans src/), en mode modifiable
 -e .

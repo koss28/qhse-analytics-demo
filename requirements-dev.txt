@@ -1,0 +1,11 @@
+# Environnement de développement : l'application + notebooks, graphiques statiques, tests, lint.
+# Installation : pip install -r requirements-dev.txt
+-r requirements.txt
+
+# Notebooks et graphiques statiques
+matplotlib==3.11.2
+jupyter==1.1.1
+
+# Qualité du code
+pytest==9.2.0
+ruff==0.17.6

@@ -23,7 +23,11 @@ python -m qhse.data       # data/app/*.parquet pour l'application (déjà dans l
 Description de chaque table et colonne : [docs/data_dictionary.md](docs/data_dictionary.md).
 
 ### Démarrage rapide
-*À compléter (session S34).*
+```powershell
+pip install -r requirements-dev.txt   # application + notebooks, tests, lint
+streamlit run dashboard/app.py        # le guide, en local
+```
+*À compléter (session S44).*
 
 ## 🇬🇧 Overview
 QHSE analytics (quality, maintenance, safety) on **two years of fully synthetic data**

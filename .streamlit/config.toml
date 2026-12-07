@@ -1,0 +1,6 @@
+# Configuration Streamlit (lue en local depuis la racine du dépôt, et par Streamlit Cloud)
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"   # pas de menu développeur pour les visiteurs
