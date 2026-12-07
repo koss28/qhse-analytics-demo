@@ -14,9 +14,12 @@ La conception (formulaires, rôles, paramètres du générateur) est dans
 python -m qhse.generate   # data/raw/*.csv (graine publiée : period.seed = 43 dans config/plant.yaml)
 python -m qhse.load       # data/qhse.db (SQLite, schéma sql/schema.sql)
 python -m qhse.queries    # 10 requêtes d'exemple (sql/queries/)
+python -m qhse.data       # data/app/*.parquet : mêmes tables, typées (déjà dans le dépôt)
 ```
 
-Même graine = mêmes données, octet pour octet. Le profil chiffré en fin de document est
+Même graine = mêmes données, octet pour octet. Pour pandas, le plus simple est
+`qhse.data.read_app_tables()` (parquet, types déjà rétablis : heure de Paris, booléens, entiers vides)
+ou `qhse.data.read_sqlite_tables()`. Le profil chiffré en fin de document est
 recalculé par `python -m qhse.dictionary` et vérifié par les tests.
 
 ## Conventions

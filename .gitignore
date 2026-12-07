@@ -8,7 +8,8 @@ __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
 
-# Données générées (reproductibles via le générateur, seed 42)
+# Données générées (reproductibles via le générateur, graine publiée 43).
+# data/app/*.parquet n'est PAS ignoré : l'application en ligne les lit (python -m qhse.data)
 data/*.db
 data/raw/*.csv
 

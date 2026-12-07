@@ -18,6 +18,7 @@ d'une usine de micromécanique imaginaire, « MicroMéca Demo » (22 postes de t
 python -m qhse.generate   # data/raw/*.csv — 11 tables, 2024-2025
 python -m qhse.load       # data/qhse.db (SQLite)
 python -m qhse.queries 01 # requêtes d'exemple (sql/queries/)
+python -m qhse.data       # data/app/*.parquet pour l'application (déjà dans le dépôt)
 ```
 Description de chaque table et colonne : [docs/data_dictionary.md](docs/data_dictionary.md).
 

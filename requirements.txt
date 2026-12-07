@@ -7,6 +7,7 @@ pandas==3.1.1
 scipy==1.18.1
 PyYAML==6.0.4
 holidays==0.109
+pyarrow==26.0.1          # fichiers parquet (data/app) lus par l'application
 
 # Visualisation et tableau de bord
 matplotlib==3.11.2
