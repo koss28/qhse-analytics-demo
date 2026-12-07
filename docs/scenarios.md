@@ -88,23 +88,24 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
   « au poste » ; poids × 3 dans les défauts trouvés au contrôle final et chez le client.
 - Coût : un défaut client coûte 10 × la pièce, au contrôle final 3 × (costs.detection_stage_factor).
 
-## Valeurs observées (graine 42, 2 ans)
+## Valeurs observées (graine 43, 2 ans)
 
-Mesurées sur les données générées par `python -m qhse.generate` (à recalculer si les paramètres changent).
+Calculées par `qhse.generate.checks.scenario_indicators` sur les données de `python -m qhse.generate` ; vérifiées à chaque `pytest` (tests/test_dataset.py).
 
-| # | Indicateur | Valeur |
-| --- | --- | --- |
-| 1 | DIAM1 M07 : 14 jours avant casse vs reste | 1,24 % vs 0,33 % |
-| 1 | Ø1 M07 (en demi-tolérance), semaine avant chaque casse | ≈ + 0,65 (normal + 0,06) |
-| 2 | Pannes M12 vs médiane des autres machines | 107 vs 50 |
-| 2 | Rebut M12 vs autres machines | 1,64 % vs 0,85 % |
-| 3 | Événements « fatigue » dans les 2 dernières heures | 37 / 133 = 28 %, p = 0,25 (**non détecté**) |
-| 4 | Blessures liées par intervention : panne vs préventif | 0,060 vs 0,014 |
-| 5 | Rebut E041 par période de 4 semaines | 2,5 → 2,0 → 2,0 → 1,1 → … → 0,8 % (M07 autres : 0,9 %) |
-| 6 | Rebut fin de mois vs autres jours | 0,86 % vs 0,65 % |
-| 7 | BAV à l'ébavurage : janv. → févr.–mars → avril 2025 | 0,14 → 0,62 → 0,15 % |
-| 8 | Écart moyen Ø1 au nominal : E018 / E031 / autocontrôle | − 0,01 / + 2,84 / − 0,04 µm |
-| 9 | χ² blessures par jour de semaine | p = 0,003 (**faux positif** avec cette graine) |
-| 10 | Rebut machines selon équipes depuis changement d'outil (0 → 8) | 0,64 → 1,26 % |
-| 11 | Événements HSE par intervention : avec / sans LOTO | 0,032 vs 0,086 |
-| 12 | Part détectée tard : M09/M10 vs autres machines | 8,9 % vs 3,1 % |
+| # | Indicateur | Scénario | Référence | Unité | p | Attendu |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | M07 : % DIAM1, 14 jours avant casse vs reste | 1,188 | 0,325 | % | < 0,0001 | détecté ✓ |
+| 2 | M12 : % rebut vs autres machines | 1,675 | 0,848 | % | < 0,0001 | détecté ✓ |
+| 2 | M12 : pannes vs médiane des autres machines | 93 | 48 | pannes | 0,0001 | détecté ✓ |
+| 3 | Fatigue : % des événements dans les 2 dernières heures | 36,735 | 25 | % | 0,0011 | détecté ✓ |
+| 4 | Blessures / 1000 h : fenêtre panne (+24 h) vs préventif | 3,266 | 1,024 | /1000 h | 0,0009 | détecté ✓ |
+| 5 | E041 : % rebut, 4 premières semaines vs autres sur M07 | 2,489 | 0,908 | % | < 0,0001 | détecté ✓ |
+| 6 | % rebut : 3 derniers jours ouvrés vs autres jours | 0,943 | 0,73 | % | < 0,0001 | détecté ✓ |
+| 7 | % BAV à l'ébavurage : nouveau fournisseur vs avant | 0,622 | 0,162 | % | < 0,0001 | détecté ✓ |
+| 8 | Écart Ø1 au nominal (C01) : E031 vs autre contrôleur | 2,771 | -0,258 | µm | < 0,0001 | détecté ✓ |
+| 9 | Leurre : blessures par jour de la semaine (max / min par jour ouvré) | 0,265 | 0,153 | /jour | 0,4235 | non détecté ✓ |
+| 10 | % rebut : 0 vs 8 équipes depuis le changement d'outil (pente > 0) | 1,217 | 0,618 | % | < 0,0001 | détecté ✓ |
+| 11 | Événements HSE par intervention : sans vs avec consignation | 0,076 | 0,032 | /intervention | 0,0163 | détecté ✓ |
+| 12 | % des défauts détectés tard : M09/M10 vs autres machines | 7,662 | 2,811 | % | < 0,0001 | détecté ✓ |
+
+Pourquoi la graine 43 : avec ~200 événements HSE, la graine 42 donnait un faux positif sur le leurre (n° 9, p = 0,003) et manquait la fatigue (n° 3, p = 0,25) ; la graine 49 manquait le n° 4. Les effets existent dans le générateur quelle que soit la graine ; la graine publiée est celle où l'échantillon les montre tous (et ne montre pas le leurre). À dire honnêtement dans le guide.

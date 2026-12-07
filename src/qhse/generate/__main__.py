@@ -1,7 +1,7 @@
 """Ligne de commande : génère toutes les tables de l'usine en CSV.
 
 Exemples (depuis la racine du projet, environnement activé) :
-    python -m qhse.generate                         # seed 42, 2 ans, data/raw/
+    python -m qhse.generate                         # graine de plant.yaml (period.seed), 2 ans
     python -m qhse.generate --seed 7 --years 1
     python -m qhse.generate --no-scenarios --output data/raw_normal
 
@@ -24,7 +24,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         prog="python -m qhse.generate",
         description="Génère les données fictives de l'usine MicroMéca Demo (CSV).",
     )
-    parser.add_argument("--seed", type=int, default=42, help="graine aléatoire (défaut : 42)")
+    parser.add_argument("--seed", type=int, default=None,
+                        help="graine aléatoire (défaut : period.seed de plant.yaml)")
     parser.add_argument("--years", type=int, default=None,
                         help="nombre d'années (défaut : period.years de plant.yaml)")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH,
@@ -44,11 +45,12 @@ def main(argv: list[str] | None = None) -> None:
         cfg = copy.deepcopy(cfg)
         cfg["period"]["years"] = args.years
 
+    seed = args.seed if args.seed is not None else cfg["period"].get("seed", 42)
     start = time.perf_counter()
-    tables = generate_all(cfg, seed=args.seed, with_scenarios=not args.no_scenarios)
+    tables = generate_all(cfg, seed=seed, with_scenarios=not args.no_scenarios)
     paths = write_all(tables, args.output)
 
-    print(f"Seed {args.seed}, {cfg['period']['years']} an(s), "
+    print(f"Seed {seed}, {cfg['period']['years']} an(s), "
           f"scénarios {'non' if args.no_scenarios else 'oui'} -> {args.output}")
     for path, (name, df) in zip(paths, tables.items()):
         print(f"  {name:<24} {len(df):>7} lignes   {path.name}")

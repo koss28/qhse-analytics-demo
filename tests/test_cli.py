@@ -7,7 +7,7 @@ from qhse.generate.__main__ import main, parse_args
 
 def test_parse_args_defaults():
     args = parse_args([])
-    assert args.seed == 42
+    assert args.seed is None  # -> period.seed de plant.yaml
     assert args.years is None
     assert args.no_scenarios is False
 

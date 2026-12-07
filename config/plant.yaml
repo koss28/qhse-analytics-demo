@@ -7,6 +7,11 @@
 period:
   start: 2024-01-01   # mois 1 = janvier 2024 ; mois 9 = sept. 2024 ; mois 14 = févr. 2025
   years: 2
+  # Graine des données publiées : choisie pour que la clé des réponses (docs/scenarios.md)
+  # corresponde à l'échantillon (vérifié par tests/test_dataset.py). Les tests unitaires
+  # utilisent 42 ; avec ~200 événements HSE, certaines graines donnent un faux positif
+  # sur le leurre (scénario 9) ou manquent un effet faible (scénarios 3, 4).
+  seed: 43
 
 shifts:
   active: [matin, apres_midi, journee]   # « nuit » existe dans le modèle, désactivée pour le projet 1

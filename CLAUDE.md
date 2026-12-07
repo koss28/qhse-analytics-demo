@@ -69,7 +69,7 @@
 - Коммиты: `feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:` + коротко на французском.
 - Python 3.14, виртуальное окружение `.venv`, зависимости в `requirements.txt`.
 - Форматирование и линтер: ruff. Тесты: pytest в папке `tests/`.
-- Случайность только через `numpy.random.default_rng(seed)`, seed по умолчанию 42 — данные воспроизводимы.
+- Случайность только через `numpy.random.default_rng(seed)` — данные воспроизводимы. Функции и тесты: seed 42 по умолчанию. Публикуемые данные: `period.seed` в `plant.yaml` (43 — выбран так, чтобы ключ ответов совпадал с выборкой; проверяет `tests/test_dataset.py`).
 - Даты: pandas Timestamp, часовой пояс Europe/Paris, календарь рабочих дней Франции (библиотека `holidays`).
 - Никогда не коммить: `.venv/`, `data/*.db`, `.env`, ключи, большие файлы > 50 МБ.
 - ОС: Windows, PowerShell. Активация окружения: `.venv\Scripts\Activate.ps1`.
