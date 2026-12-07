@@ -20,6 +20,9 @@ target-version = "py314"
 [tool.ruff.lint]
 select = ["E", "F", "I"]  # erreurs, imports inutilisés, ordre des imports
 
+[tool.ruff.lint.isort]
+known-first-party = ["qhse", "loader"]  # loader : dashboard/loader.py
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]  # pour que les tests trouvent le paquet qhse
+pythonpath = ["src", "dashboard"]  # paquet qhse et modules du tableau de bord (loader)
