@@ -52,12 +52,12 @@ question_block(
 
 # --- 2. Intuition (simulation) ------------------------------------------------------------
 block_header(2)
-left, right = st.columns([1, 2])
-with left:
-    sigma = st.slider("Écart-type σ de la machine (µm)", 1.0, 8.0, 3.0, 0.5)
-    shift = st.slider("Décalage du réglage (µm)", -8.0, 8.0, 0.0, 0.5)
-    n = st.select_slider("Pièces simulées", [100, 500, 2000], value=500)
-    seed = simulation_seed("template")
+# Curseurs côte à côte AU-DESSUS du graphique (mise en page centrée, voir ui.page_setup)
+c1, c2, c3 = st.columns(3)
+sigma = c1.slider("Écart-type σ de la machine (µm)", 1.0, 8.0, 3.0, 0.5)
+shift = c2.slider("Décalage du réglage (µm)", -8.0, 8.0, 0.0, 0.5)
+n = c3.select_slider("Pièces simulées", [100, 500, 2000], value=500)
+seed = simulation_seed("template")
 # A. Simulation : n diamètres autour du nominal (écart en µm)
 rng = np.random.default_rng(seed)
 deviations = rng.normal(shift, sigma, n)
@@ -66,9 +66,8 @@ out_pct = 100 * np.mean(np.abs(deviations) > 10)
 fig = plots.histogram(deviations, "écart au nominal (µm)")
 plots.add_center(fig, 0)
 plots.add_limits(fig, -10, 10)
-with right:
-    show_chart(fig)
-    st.metric("Pièces hors tolérance", f"{out_pct:.1f} %")
+show_chart(fig)
+st.metric("Pièces hors tolérance", f"{out_pct:.1f} %")
 simulation_note()
 
 # --- 3. Formule ------------------------------------------------------------------------------

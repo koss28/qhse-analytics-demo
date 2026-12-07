@@ -84,3 +84,28 @@ def test_template_new_draw_button():
 def test_written_chapters_run(chapter):
     at = run_page(chapter.path)
     assert len(at.header) == 4
+
+
+# --- Chapitre 1 ----------------------------------------------------------------------------
+
+
+def _out_pct(at, row):
+    # Métriques par ligne : Moyenne, σ, Hors tolérance -> index 3 * row + 2
+    return float(at.metric[3 * row + 2].value.split()[0].replace(",", "."))
+
+
+def test_chapter1_more_dispersion_more_scrap_for_b_only():
+    at = run_page(get_chapter(1).path)
+    a_before, b_before = _out_pct(at, 0), _out_pct(at, 1)
+    at.slider[0].set_value(8.0).run()  # σ du tour B
+    assert _out_pct(at, 0) == a_before  # le tour A ne bouge pas
+    assert _out_pct(at, 1) > b_before
+    assert b_before > a_before  # même moyenne, B plus dispersé : plus de rebut
+
+
+def test_chapter1_shift_increases_scrap():
+    at = run_page(get_chapter(1).path)
+    at.slider[0].set_value(3.0).run()
+    centered = _out_pct(at, 1)
+    at.slider[1].set_value(8.0).run()  # moyenne décalée de 8 µm vers la limite
+    assert _out_pct(at, 1) > centered

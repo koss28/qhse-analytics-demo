@@ -27,9 +27,12 @@ BLOCKS = [
 def page_setup(title: str) -> None:
     """Configure l'onglet du navigateur ; à appeler en PREMIER dans chaque page.
 
+    Mise en page « centered » : une colonne de lecture au centre de l'écran (~730 px), comme
+    un livre ; texte et graphiques restent centrés même sur un grand écran.
+
     Exemple : page_setup("1. Moyenne et dispersion")
     """
-    st.set_page_config(page_title=f"{title} · {APP_TITLE}", page_icon="📐", layout="wide")
+    st.set_page_config(page_title=f"{title} · {APP_TITLE}", page_icon="📐", layout="centered")
 
 
 def chapter_header(chapter: Chapter) -> None:
