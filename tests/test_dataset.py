@@ -8,8 +8,10 @@ import pandas as pd
 import pytest
 
 from qhse.config import load_plant_config
+from qhse.dictionary import DICTIONARY_PATH, profile_markdown, read_tables, replace_profile
 from qhse.generate.checks import integrity_errors, scenario_indicators
 from qhse.generate.pipeline import generate_all
+from qhse.load import load_tables
 
 
 @pytest.fixture(scope="module")
@@ -96,3 +98,14 @@ def test_normal_factory_shows_no_scenario(cfg):
     false_alarms = ind[ind["detected"] & (ind["value"] > ind["reference"])]
     assert len(false_alarms) <= 2, false_alarms.to_string()
     assert ind.loc[ind["scenario"] != 9, "detected"].mean() < 0.25  # vs 100 % avec scénarios
+
+
+# --- Dictionnaire des données -----------------------------------------------------
+
+
+def test_data_dictionary_profile_up_to_date(published, tmp_path):
+    # Le profil chiffré de docs/data_dictionary.md doit décrire exactement les données publiées
+    load_tables(published, tmp_path / "qhse.db")
+    expected = profile_markdown(read_tables(tmp_path / "qhse.db"))
+    doc = DICTIONARY_PATH.read_text(encoding="utf-8")
+    assert replace_profile(doc, expected) == doc, "lancer python -m qhse.dictionary"

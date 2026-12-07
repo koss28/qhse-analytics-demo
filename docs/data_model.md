@@ -221,6 +221,7 @@
 ## Что генерирует проект 1
 Те же таблицы: справочники + `shift_reports`, `defect_counts`, `operator_interventions`,
 `measurements`, `maintenance_events`, `safety_events`.
-Объёмы за 2 года (22 рабочих места, ~40 сотрудников, смены 2×8 + journee):
-shift_reports ~25 000 · defect_counts ~15 000 · operator_interventions ~20 000 ·
-measurements ~60 000 · maintenance_events ~1 500 · safety_events ~150.
+Объёмы за 2 года (22 рабочих места, 41 сотрудник, смены 2×8 + journee), seed 43:
+shift_reports 18 192 · defect_counts 61 032 · operator_interventions 8 478 ·
+measurements 65 070 · maintenance_events 1 230 · safety_events 199.
+Описание каждой колонки опубликованных данных и их профиль — `docs/data_dictionary.md`.
