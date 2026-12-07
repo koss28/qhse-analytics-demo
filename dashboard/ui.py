@@ -1,0 +1,115 @@
+"""Éléments d'interface communs à toutes les pages du guide (titres, blocs, tirages, pied de page).
+
+Chaque chapitre suit le même plan en 4 blocs (voir _template.py) :
+    1. Question atelier  2. Intuition (curseurs, SIMULATION)  3. Formule  4. Application (DONNÉES)
+Ces fonctions donnent à ces blocs le même aspect partout : une page de chapitre ne contient que
+son contenu propre.
+"""
+
+import streamlit as st
+from streamlit.errors import StreamlitPageNotFoundError
+
+from chapters import Chapter, next_available
+
+APP_TITLE = "Guide statistique de l'atelier"
+REPO_URL = "https://github.com/koss28/qhse-analytics-demo"
+
+# Les 4 blocs d'un chapitre : (icône, titre). L'ordre est le plan de chaque page.
+BLOCKS = [
+    ("🏭", "Question atelier"),
+    ("🎛️", "Intuition"),
+    ("📐", "Formule"),
+    ("📊", "Application aux données de l'atelier"),
+]
+
+
+def page_setup(title: str) -> None:
+    """Configure l'onglet du navigateur ; à appeler en PREMIER dans chaque page.
+
+    Exemple : page_setup("1. Moyenne et dispersion")
+    """
+    st.set_page_config(page_title=f"{title} · {APP_TITLE}", page_icon="📐", layout="wide")
+
+
+def chapter_header(chapter: Chapter) -> None:
+    """Titre du chapitre et ce qu'on y apprend."""
+    st.title(f"{chapter.number}. {chapter.title}")
+    st.caption(f"Notions : {chapter.notions}")
+
+
+def block_header(index: int) -> None:
+    """Titre du bloc n° index (1 à 4), toujours le même texte et la même icône.
+
+    Exemple : block_header(2) -> « 🎛️ 2. Intuition »
+    """
+    icon, title = BLOCKS[index - 1]
+    st.header(f"{icon} {index}. {title}", divider="gray")
+
+
+def question_block(question: str, context: str = "") -> None:
+    """Bloc 1 : la question de l'atelier, mise en évidence, et une phrase de contexte."""
+    block_header(1)
+    st.info(question)
+    if context:
+        st.markdown(context)
+
+
+def simulation_seed(key: str, default: int = 42) -> int:
+    """Graine des simulations d'une page, avec un bouton « Nouveau tirage ».
+
+    Règles :
+      - au premier affichage, graine = default : tout le monde voit le même premier tirage ;
+      - chaque clic sur le bouton ajoute 1 : nouveau tirage, toujours reproductible ;
+      - la graine est gardée dans st.session_state[key] tant que l'onglet est ouvert.
+
+    Entrée : key (unique par page, ex. "ch01"), graine de départ.
+    Sortie : la graine à donner à numpy.random.default_rng.
+    """
+    if key not in st.session_state:
+        st.session_state[key] = default
+    if st.button("🎲 Nouveau tirage", key=f"{key}_button",
+                 help="Même réglage, nouvelles pièces simulées"):
+        st.session_state[key] += 1
+    return st.session_state[key]
+
+
+def simulation_note() -> None:
+    """Rappel sous le bloc Intuition : ici, ce sont des données simulées."""
+    st.caption("Données **simulées** à partir des curseurs : pour comprendre, pas pour conclure.")
+
+
+def data_note() -> None:
+    """Rappel sous le bloc Application : ici, ce sont les données de l'atelier (fictives)."""
+    st.caption("Données de l'atelier MicroMéca Demo (2024–2025, entièrement fictives).")
+
+
+def common_mistake(text: str) -> None:
+    """Encadré « erreur fréquente », à la fin du bloc Application."""
+    st.warning(f"**Erreur fréquente.** {text}")
+
+
+def page_link(page: str, label: str, icon: str | None = None) -> None:
+    """Lien vers une autre page du guide ; simple texte si la page est lancée seule.
+
+    Pourquoi : st.page_link ne connaît que les pages du site lancé par app.py. Une page lancée
+    seule (le modèle, un test AppTest, streamlit run pages/…) ne connaît pas les autres :
+    au lieu d'une erreur, on affiche le titre sans lien.
+
+    Entrée : chemin relatif à dashboard/ (« app.py », « pages/01_….py »), texte, icône.
+    """
+    try:
+        st.page_link(page, label=label, icon=icon)
+    except StreamlitPageNotFoundError:
+        st.markdown(f"{icon or ''} {label}")
+
+
+def footer(chapter: Chapter) -> None:
+    """Pied de page : lien vers le chapitre suivant disponible et mention « données fictives »."""
+    st.divider()
+    following = next_available(chapter.number)
+    if following is not None:
+        page_link(f"pages/{following.page}.py",
+                  f"Chapitre suivant : {following.number}. {following.title}", "➡️")
+    page_link("app.py", "Table des matières", "🏠")
+    st.caption("Toutes les données, personnes et références sont inventées · "
+               f"[code source]({REPO_URL})")

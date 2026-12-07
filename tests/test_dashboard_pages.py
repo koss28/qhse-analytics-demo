@@ -1,0 +1,86 @@
+"""Tests des pages Streamlit : chaque page s'exécute sans erreur et suit le plan en 4 blocs.
+
+streamlit.testing.AppTest exécute le script comme Streamlit le ferait, sans navigateur.
+"""
+
+from pathlib import Path
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from chapters import CHAPTERS, PAGES_DIR, get_chapter, next_available
+from ui import BLOCKS
+
+DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
+TIMEOUT = 60  # secondes : le premier chargement lit les parquet
+
+
+def run_page(path: Path) -> AppTest:
+    at = AppTest.from_file(str(path), default_timeout=TIMEOUT)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+# --- Table des matières ------------------------------------------------------------------
+
+
+def test_chapters_numbers_and_files():
+    assert [c.number for c in CHAPTERS] == list(range(1, 14))
+    for chapter in CHAPTERS:
+        assert chapter.page.startswith(f"{chapter.number:02d}_")
+        assert chapter.question.endswith("?")
+        assert chapter.path.parent == PAGES_DIR
+
+
+def test_get_chapter():
+    assert get_chapter(4).title == "Cartes de contrôle"
+    with pytest.raises(KeyError):
+        get_chapter(99)
+
+
+def test_next_available_skips_unwritten_pages():
+    written = [c.number for c in CHAPTERS if c.available]
+    expected = written[0] if written else None
+    following = next_available(0)
+    assert (following.number if following else None) == expected
+
+
+# --- Pages ---------------------------------------------------------------------------------
+
+
+def test_home_page():
+    at = run_page(DASHBOARD / "app.py")
+    assert at.title[0].value.endswith("Guide statistique de l'atelier")
+    text = " ".join(m.value for m in at.markdown)
+    for chapter in CHAPTERS:
+        assert chapter.title in text or chapter.available
+    assert len(at.metric) == 5
+    assert at.metric[0].value == "22"
+
+
+def test_template_has_four_blocks_in_order():
+    at = run_page(DASHBOARD / "_template.py")
+    headers = [h.value for h in at.header]
+    assert headers == [f"{icon} {i}. {title}" for i, (icon, title) in enumerate(BLOCKS, 1)]
+
+
+def test_template_slider_changes_simulation():
+    at = run_page(DASHBOARD / "_template.py")
+    before = at.metric[0].value
+    at.slider[0].set_value(8.0).run()  # σ plus grand -> plus de pièces hors tolérance
+    assert float(at.metric[0].value.split()[0]) > float(before.split()[0])
+
+
+def test_template_new_draw_button():
+    at = run_page(DASHBOARD / "_template.py")
+    at.slider[0].set_value(5.0).run()
+    at.button[0].click().run()
+    assert at.session_state["template"] == 43  # graine 42 -> 43 : nouveau tirage
+    assert not at.exception
+
+
+@pytest.mark.parametrize("chapter", [c for c in CHAPTERS if c.available], ids=lambda c: c.page)
+def test_written_chapters_run(chapter):
+    at = run_page(chapter.path)
+    assert len(at.header) == 4

@@ -21,7 +21,7 @@ target-version = "py314"
 select = ["E", "F", "I"]  # erreurs, imports inutilisés, ordre des imports
 
 [tool.ruff.lint.isort]
-known-first-party = ["qhse", "loader"]  # loader : dashboard/loader.py
+known-first-party = ["qhse", "loader", "chapters", "ui"]  # + modules de dashboard/
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
