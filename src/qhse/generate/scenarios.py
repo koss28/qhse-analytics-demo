@@ -138,6 +138,10 @@ def m07_drift(
 
     shifts, factors = [], []
     for planned in sc["breakdown_dates"]:
+        # Casse après la fin des données : m07_breakdowns ne la crée pas, donc pas de dérive
+        # non plus (sinon les derniers jours dériveraient sans casse ni réparation)
+        if (m07_dates < pd.Timestamp(planned)).all():
+            continue
         days = m07_dates[m07_dates <= pd.Timestamp(planned)].iloc[-sc["drift_days"]:]
         # Le dernier jour (la casse) a toujours p = 1, même s'il y a moins de drift_days jours
         progress = (np.arange(len(days)) + 1 + sc["drift_days"] - len(days)) / sc["drift_days"]

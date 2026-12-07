@@ -1,6 +1,11 @@
 """Tests du générateur santé-sécurité (safety_events)."""
 
 import copy
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -18,6 +23,7 @@ from qhse.generate.safety import (
 from qhse.generate.shift_reports import build_shift_reports
 
 TZ = "Europe/Paris"
+SRC = Path(__file__).resolve().parents[1] / "src"
 
 
 @pytest.fixture(scope="module")
@@ -182,3 +188,28 @@ def test_reproducible(cfg, reports, maintenance, events):
 def test_write_csv(tmp_path, events):
     path = write_safety_csv(events, tmp_path)
     assert list(pd.read_csv(path).columns) == SAFETY_COLUMNS
+
+
+def test_kind_pools_reproducible_across_python_runs():
+    # Le même tirage doit sortir à chaque lancement de Python, quel que soit PYTHONHASHSEED
+    # (bug corrigé en S11 : l'ordre d'un set de textes changeait d'un lancement à l'autre).
+    script = textwrap.dedent("""
+        import numpy as np, pandas as pd
+        from qhse.config import load_plant_config
+        from qhse.generate.safety import describe_incidents
+        cfg = load_plant_config()
+        pools = [["soins", "presqu_accident"], ["accident_arret", "soins"], None] * 20
+        exposure = pd.DataFrame({
+            "occurred_at": pd.Timestamp("2024-01-02 06:00", tz="Europe/Paris"),
+            "shift": "matin", "workstation_id": "M01", "person_id": "E008",
+            "kind_pool": pools,
+        })
+        print(",".join(describe_incidents(cfg, exposure, np.random.default_rng(1))["kind"]))
+    """)
+    outputs = set()
+    for hash_seed in ["0", "1", "2", "3", "4"]:
+        env = {**os.environ, "PYTHONHASHSEED": hash_seed, "PYTHONPATH": str(SRC)}
+        run = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True,
+                             text=True, check=True)
+        outputs.add(run.stdout)
+    assert len(outputs) == 1

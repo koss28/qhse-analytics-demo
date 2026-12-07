@@ -73,6 +73,16 @@ def test_m07_drift(cfg, reports):
         assert (pd.to_datetime(shifts["date"]) <= pd.Timestamp(day)).any()
 
 
+def test_m07_drift_skips_breakdown_after_period(cfg, reports):
+    # Période de 1 an (2024) : la casse du 11/06/2025 n'existe pas -> pas de dérive en décembre
+    sc = cfg["scenarios"]["m07_tool_wear"]
+    in_2024 = reports[reports["date"].astype(str) < "2025-01-01"]
+    _, shifts = m07_drift(cfg, in_2024)
+    assert len(shifts) == sc["drift_days"] * 2
+    assert pd.to_datetime(shifts["date"]).max() <= pd.Timestamp("2024-11-30")
+    assert len(m07_breakdowns(cfg, in_2024, np.random.default_rng(1))) == 2
+
+
 # --- Scénario 2 : M12 ---------------------------------------------------------
 
 
@@ -242,15 +252,8 @@ def test_unmeasured_escape_factor(cfg, reports):
 
 
 @pytest.fixture(scope="module")
-def cfg_one_year(cfg):
-    short = copy.deepcopy(cfg)
-    short["period"]["years"] = 1
-    return short
-
-
-@pytest.fixture(scope="module")
-def with_sc(cfg_one_year):
-    return generate_all(cfg_one_year, seed=42)
+def with_sc(one_year_tables):
+    return one_year_tables  # tests/conftest.py : 1 an, graine 42, scénarios compris
 
 
 @pytest.fixture(scope="module")

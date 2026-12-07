@@ -233,7 +233,9 @@ def describe_incidents(cfg: dict, exposure: pd.DataFrame, rng: np.random.Generat
     if "kind_pool" in exposure.columns:
         # Après concat, les lignes sans restriction ont NaN : on ne garde que les listes
         pools = [tuple(p) if isinstance(p, (list, tuple)) else None for p in exposure["kind_pool"]]
-        for pool in {p for p in pools if p is not None}:
+        # dict.fromkeys et pas set() : un set de textes change d'ordre à chaque lancement de
+        # Python (hachage aléatoire), donc le tirage aussi -> ordre d'apparition, reproductible
+        for pool in dict.fromkeys(p for p in pools if p is not None):
             mask = np.array([p == pool for p in pools])
             restricted = {k: params["kind_weights"][k] for k in pool}
             kind[mask] = _weighted_choice(restricted, mask.sum(), rng)
