@@ -2,9 +2,9 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S4**: generate/quality.py (defect_counts, measurements)
-- Блокеры: нет
-- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml)
+- Следующая сессия: **S5**: generate/interventions.py + maintenance.py
+- Блокеры: нет (открытый вопрос к S8: кто делает measurements — см. DEVLOG 07.12)
+- Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 52 700 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 57 500 (автоконтроль оператора, 12 постов, M09/M10 не измеряют)
 - План v2 (07.12.2026): с S13 анализ = интерактивный учебник «Guide statistique de l'atelier» (11 глав), 48 сессий, финиш ~07.03.2027
 
 ## Цель проекта
@@ -70,7 +70,7 @@ qhse-analytics-demo/
 - [x] **S1** Репозиторий: git init, репозиторий на github.com (без README) + `git remote add origin` + `git push -u origin main`, requirements.txt, pyproject.toml (ruff, pytest), README (заготовка FR/EN), .venv (Python 3.14), папки для S3–S4. (.gitignore и скелет папок готовы в S0.) → коммит `chore: initialisation du projet`
 - [x] **S2** `config/plant.yaml` по `docs/data_model.md`: 5 участков с ответственными, 22 рабочих места (тип, операция, режим 2×8/journée, год, дата карты рисков), ~40 сотрудников (роль, смена, место по умолчанию), 8 деталей с допусками, типы брака, стоимости. Чтение через PyYAML + тест загрузки.
 - [x] **S3** `generate/calendar.py` (рабочие дни FR, смены), `reference.py` (справочники из конфига → CSV), `shift_reports.py` (кто, где, какая деталь, сколько произвёл, простой) → CSV.
-- [ ] **S4** `generate/quality.py`: `defect_counts` (по типам, origin_workstation, detection_stage) и `measurements` (Ø1/Ø2 нормальное распределение, σ под Cpk 1,0–1,8 по месту) → CSV.
+- [x] **S4** `generate/quality.py`: `defect_counts` (по типам, origin_workstation, detection_stage) и `measurements` (Ø1/Ø2 нормальное распределение, σ под Cpk 1,0–1,8 по месту) → CSV.
 
 ### W3 — обслуживание, ремонты, охрана труда, сценарии
 - [ ] **S5** `generate/interventions.py` (замена инструмента, réglage, changement de série по частотам) + `maintenance.py` (отказы по Вейбуллу, превентив, статусы, LOTO, проверка первой детали, operator_id из shift_reports).
