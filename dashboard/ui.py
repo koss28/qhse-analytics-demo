@@ -6,6 +6,7 @@ Ces fonctions donnent à ces blocs le même aspect partout : une page de chapitr
 son contenu propre.
 """
 
+import plotly.graph_objects as go
 import streamlit as st
 from streamlit.errors import StreamlitPageNotFoundError
 
@@ -71,6 +72,17 @@ def simulation_seed(key: str, default: int = 42) -> int:
                  help="Même réglage, nouvelles pièces simulées"):
         st.session_state[key] += 1
     return st.session_state[key]
+
+
+def show_chart(fig: go.Figure, key: str | None = None) -> None:
+    """Affiche une figure de qhse.plots telle quelle.
+
+    theme=None : sinon Streamlit repeint la figure avec ses propres couleurs et polices,
+    et le style commun (qhse.plots) serait perdu. Barre d'outils réduite au strict utile.
+    """
+    st.plotly_chart(fig, theme=None, width="stretch", key=key,
+                    config={"displaylogo": False,
+                            "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d"]})
 
 
 def simulation_note() -> None:

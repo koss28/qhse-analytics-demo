@@ -1,0 +1,81 @@
+"""Tests du style commun des graphiques (qhse.plots)."""
+
+import numpy as np
+import plotly.graph_objects as go
+import pytest
+
+from qhse import plots
+
+
+def test_style_figure_french_numbers_and_white_surface():
+    fig = plots.style_figure(go.Figure(go.Scatter(y=[1, 2])), "jour", "mm")
+    assert fig.layout.separators == ", "
+    assert fig.layout.plot_bgcolor == plots.SURFACE
+    assert fig.layout.xaxis.title.text == "jour"
+    assert fig.layout.yaxis.gridcolor == plots.GRID
+    assert fig.layout.xaxis.showgrid is False
+
+
+def test_legend_only_for_two_series_or_more():
+    one = plots.style_figure(go.Figure(go.Scatter(y=[1], name="a")))
+    two = plots.style_figure(go.Figure([go.Scatter(y=[1], name="a"), go.Scatter(y=[2], name="b")]))
+    assert one.layout.showlegend is False
+    assert two.layout.showlegend is True
+
+
+def test_add_limits_tolerance_and_control():
+    fig = plots.add_limits(go.Figure(), -10, 10)
+    assert len(fig.layout.shapes) == 2
+    assert {s.line.color for s in fig.layout.shapes} == {plots.CRITICAL}
+    assert [a.text for a in fig.layout.annotations] == ["Tol. inf", "Tol. sup"]
+    control = plots.add_limits(go.Figure(), 1.0, 2.0, kind="control", axis="y")
+    assert {s.line.color for s in control.layout.shapes} == {plots.WARNING}
+    assert all(s.y0 == s.y1 for s in control.layout.shapes)  # horizontales
+    assert [a.text for a in control.layout.annotations] == ["LIC", "LSC"]
+
+
+def test_add_limits_one_sided_and_bad_kind():
+    assert len(plots.add_limits(go.Figure(), None, 5).layout.shapes) == 1
+    with pytest.raises(ValueError):
+        plots.add_limits(go.Figure(), 0, 1, kind="autre")
+
+
+def test_add_center():
+    fig = plots.add_center(go.Figure(), 0)
+    assert fig.layout.shapes[0].line.color == plots.TEXT_SECONDARY
+    assert fig.layout.annotations[0].text == "Nominal"
+
+
+def test_histogram():
+    fig = plots.histogram(np.arange(10.0), "écart (µm)")
+    assert len(fig.data) == 1
+    assert fig.data[0].marker.color == plots.PRIMARY
+    assert fig.layout.yaxis.title.text == "pièces"
+
+
+def test_line_chart_fixed_color_order_and_limit():
+    fig = plots.line_chart([1, 2], {"a": [1, 2], "b": [2, 3]}, y_title="%")
+    assert [t.line.color for t in fig.data] == plots.SERIES[:2]
+    assert all(t.line.width == plots.LINE_WIDTH for t in fig.data)
+    assert fig.layout.hovermode == "x unified"
+    with pytest.raises(ValueError, match="au plus 3"):
+        plots.line_chart([1], {k: [1] for k in "abcd"})
+
+
+def test_bar_ranking():
+    fig = plots.bar_ranking(["M01", "M12", "M07"], [0.8, 1734.5, 1.0], "% rebut",
+                            highlight=["M12"])
+    bar = fig.data[0]
+    assert list(bar.y) == ["M01", "M07", "M12"]  # le plus grand en dernier = en haut
+    assert list(bar.marker.color) == [plots.MUTED, plots.MUTED, plots.PRIMARY]
+    assert bar.text[-1] == "1 734,50"  # nombres à la française
+    assert bar.marker.cornerradius == 4
+    assert fig.layout.height == max(160, 28 * 3 + 40)
+
+
+def test_never_two_y_axes():
+    figs = [plots.histogram([1, 2], "x"), plots.line_chart([1], {"a": [1]}),
+            plots.bar_ranking(["a"], [1])]
+    for fig in figs:
+        assert "yaxis2" not in fig.layout.to_plotly_json()
+        assert all(getattr(t, "yaxis", None) in (None, "y") for t in fig.data)

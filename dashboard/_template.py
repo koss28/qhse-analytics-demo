@@ -17,11 +17,11 @@ dans un vrai chapitre, ils sont dans qhse.metrics / qhse.spc.
 """
 
 import numpy as np
-import plotly.graph_objects as go
 import streamlit as st
 
 from chapters import Chapter
 from loader import load_measurements
+from qhse import plots
 from ui import (
     block_header,
     chapter_header,
@@ -30,6 +30,7 @@ from ui import (
     footer,
     page_setup,
     question_block,
+    show_chart,
     simulation_note,
     simulation_seed,
 )
@@ -61,14 +62,12 @@ with left:
 rng = np.random.default_rng(seed)
 deviations = rng.normal(shift, sigma, n)
 out_pct = 100 * np.mean(np.abs(deviations) > 10)
-# B. Graphique : histogramme + limites de tolérance
-fig = go.Figure(go.Histogram(x=deviations, nbinsx=40, name="pièces"))
-for limit in (-10, 10):
-    fig.add_vline(x=limit, line_dash="dash", line_color="red")
-fig.update_layout(xaxis_title="écart au nominal (µm)", yaxis_title="pièces", height=320,
-                  margin=dict(t=10, b=10), showlegend=False)
+# B. Graphique : histogramme + nominal + limites de tolérance (style commun : qhse.plots)
+fig = plots.histogram(deviations, "écart au nominal (µm)")
+plots.add_center(fig, 0)
+plots.add_limits(fig, -10, 10)
 with right:
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig)
     st.metric("Pièces hors tolérance", f"{out_pct:.1f} %")
 simulation_note()
 

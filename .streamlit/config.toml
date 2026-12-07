@@ -2,5 +2,8 @@
 [browser]
 gatherUsageStats = false
 
+[theme]
+base = "light"            # les graphiques (qhse.plots) sont conçus pour un fond blanc
+
 [client]
 toolbarMode = "minimal"   # pas de menu développeur pour les visiteurs

@@ -1,0 +1,235 @@
+"""Style commun des graphiques Plotly du guide (et, plus tard, du projet 2).
+
+Principes (repris d'une méthode de visualisation validée, palette de référence) :
+  - couleurs par RÔLE, jamais au hasard : série principale, comparaison, mise en évidence,
+    tolérance, nominal… Un même rôle a la même couleur dans tous les chapitres ;
+  - marques fines : lignes 2 px, barres ≤ 24 px aux bouts arrondis, grille discrète ;
+  - au plus 3 séries colorées par graphique (au-delà, les couleurs se confondent pour les
+    personnes daltoniennes : regrouper en « Autres » ou faire plusieurs petits graphiques) ;
+  - jamais deux axes verticaux : deux grandeurs d'échelles différentes = deux graphiques ;
+  - nombres à la française (virgule décimale, espace des milliers), textes en français ;
+  - le texte n'a jamais la couleur d'une série : identité donnée par la légende ou la marque.
+Thème clair uniquement (.streamlit/config.toml fixe base = "light").
+
+Toutes les fonctions renvoient une go.Figure : la page l'affiche avec ui.show_chart.
+"""
+
+from collections.abc import Sequence
+
+import numpy as np
+import plotly.graph_objects as go
+
+# --- A. Palette (palette de référence, mode clair, fond blanc) ---------------------------
+
+# Séries : ordre fixe, jamais recyclé. Les 3 premières restent distinctes pour toutes les
+# formes de daltonisme, même toutes ensemble (nuages de points, petits multiples).
+SERIES = ["#257de0", "#f47230", "#00b894"]  # bleu, orange, turquoise
+PRIMARY = SERIES[0]          # la série dont parle le graphique (simulation ou données)
+COMPARISON = SERIES[1]       # une 2e série à comparer (avant/après, poste A/B)
+MUTED = "#c2c2c2"            # le reste (autres postes, contexte) : gris neutre
+
+# États (réservés, jamais utilisés comme « série 4 ») : toujours avec un texte
+CRITICAL = "#dc3c3d"         # hors tolérance, limite dépassée
+WARNING = "#f18a59"          # limite de contrôle, alerte
+
+# Encre et fond
+SURFACE = "#ffffff"
+TEXT = "#191919"
+TEXT_SECONDARY = "#666666"
+GRID = "#e7e7e7"
+AXIS = "#c2c2c2"
+FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+
+LINE_WIDTH = 2
+BAR_MAX_PX = 24
+MAX_SERIES = len(SERIES)
+
+
+# --- B. Mise en page commune ---------------------------------------------------------------
+
+
+def style_figure(
+    fig: go.Figure,
+    x_title: str = "",
+    y_title: str = "",
+    height: int = 340,
+    legend: bool | None = None,
+) -> go.Figure:
+    """Applique le style du guide à une figure (modifiée sur place et renvoyée).
+
+    Règles :
+      - fond blanc, grille horizontale en trait fin gris clair, pas de grille verticale ;
+      - polices système, titres d'axes en gris secondaire ;
+      - séparateurs français : 1 234,5 ;
+      - légende en haut, horizontale, seulement s'il y a au moins 2 séries nommées
+        (une seule série : le titre du graphique suffit) ;
+      - infobulle (survol) unifiée sur l'axe x pour les courbes.
+
+    Entrée : figure, titres d'axes, hauteur en px, legend (None = automatique).
+    Sortie : la même figure.
+    Exemple : style_figure(go.Figure(go.Scatter(y=[1, 2])), "jour", "mm")
+    """
+    if legend is None:
+        named = [t for t in fig.data if t.name and t.showlegend is not False]
+        legend = len(named) >= 2
+    fig.update_layout(
+        template="none",
+        height=height,
+        separators=", ",  # décimale ',' et milliers ' '
+        font=dict(family=FONT, size=13, color=TEXT),
+        paper_bgcolor=SURFACE,
+        plot_bgcolor=SURFACE,
+        margin=dict(l=10, r=10, t=30 if legend else 10, b=10),
+        showlegend=legend,
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font_color=TEXT_SECONDARY),
+        hoverlabel=dict(bgcolor=SURFACE, bordercolor=AXIS, font=dict(family=FONT, color=TEXT)),
+        bargap=0.35,
+    )
+    fig.update_xaxes(title=dict(text=x_title, font_color=TEXT_SECONDARY), showgrid=False,
+                     showline=True, linecolor=AXIS, ticks="", tickfont_color=TEXT_SECONDARY,
+                     automargin=True, zeroline=False)
+    fig.update_yaxes(title=dict(text=y_title, font_color=TEXT_SECONDARY), showgrid=True,
+                     gridcolor=GRID, gridwidth=1, showline=False, ticks="",
+                     tickfont_color=TEXT_SECONDARY, automargin=True, zeroline=False)
+    return fig
+
+
+def add_limits(
+    fig: go.Figure,
+    low: float | None,
+    high: float | None,
+    kind: str = "tolerance",
+    axis: str = "x",
+) -> go.Figure:
+    """Trace des limites (tolérance ou contrôle) en pointillés, chacune avec son nom.
+
+    Règles :
+      - kind = "tolerance" : rouge « critique », libellés « Tol. inf » / « Tol. sup » ;
+        kind = "control"   : orange « alerte », libellés « LIC » / « LSC »
+        (limite inférieure / supérieure de contrôle) ;
+      - axis = "x" : lignes verticales (histogramme) ; "y" : horizontales (courbe dans le temps) ;
+      - une limite à None n'est pas tracée (tolérance unilatérale).
+    Les pointillés distinguent ces repères de la grille (traits pleins) et des données.
+
+    Exemple : add_limits(fig, -10, 10) sur un histogramme d'écarts en µm.
+    """
+    styles = {
+        "tolerance": (CRITICAL, ("Tol. inf", "Tol. sup")),
+        "control": (WARNING, ("LIC", "LSC")),
+    }
+    if kind not in styles:
+        raise ValueError(f"kind inconnu : {kind!r} (tolerance ou control)")
+    color, labels = styles[kind]
+    add_line = fig.add_vline if axis == "x" else fig.add_hline
+    for value, label in zip((low, high), labels):
+        if value is None:
+            continue
+        position = "top" if axis == "x" else "right"
+        add_line(value, line=dict(color=color, width=1.5, dash="dash"),
+                 annotation=dict(text=label, font=dict(color=TEXT_SECONDARY, size=12)),
+                 annotation_position=position)
+    return fig
+
+
+def add_center(fig: go.Figure, value: float, label: str = "Nominal", axis: str = "x") -> go.Figure:
+    """Ligne de référence centrale (nominal ou moyenne), grise, trait plein fin, nommée."""
+    add_line = fig.add_vline if axis == "x" else fig.add_hline
+    position = "top" if axis == "x" else "right"
+    add_line(value, line=dict(color=TEXT_SECONDARY, width=1),
+             annotation=dict(text=label, font=dict(color=TEXT_SECONDARY, size=12)),
+             annotation_position=position)
+    return fig
+
+
+# --- C. Graphiques de base ------------------------------------------------------------------
+
+
+def histogram(
+    values: Sequence[float] | np.ndarray,
+    x_title: str,
+    bins: int = 40,
+    color: str = PRIMARY,
+    name: str = "pièces",
+    height: int = 320,
+) -> go.Figure:
+    """Histogramme d'une série de valeurs (ex. écarts au nominal).
+
+    Entrée : valeurs, titre de l'axe x, nombre de classes, couleur (rôle), nom de la série.
+    Sortie : figure stylée ; l'axe y compte les pièces.
+    Exemple : histogram(rng.normal(0, 3, 500), "écart au nominal (µm)")
+    """
+    fig = go.Figure(go.Histogram(
+        x=np.asarray(values), nbinsx=bins, name=name,
+        marker=dict(color=color, line=dict(color=SURFACE, width=1)),
+        hovertemplate="%{x}<br>%{y} " + name + "<extra></extra>",
+    ))
+    return style_figure(fig, x_title, name, height)
+
+
+def line_chart(
+    x: Sequence,
+    series: dict[str, Sequence[float]],
+    x_title: str = "",
+    y_title: str = "",
+    height: int = 340,
+    markers: bool = False,
+) -> go.Figure:
+    """Courbes dans le temps : une courbe par entrée de `series`, au plus MAX_SERIES.
+
+    Règles : couleurs dans l'ordre fixe SERIES (la 1re série = PRIMARY) ; lignes 2 px ;
+    survol commun sur x ; plus de 3 séries -> ValueError (faire plusieurs graphiques).
+
+    Entrée : x commun, {nom: valeurs}, titres, hauteur, markers (points ≥ 8 px).
+    Exemple : line_chart(mois, {"Taux de rebut (%)": taux}, y_title="%")
+    """
+    if len(series) > MAX_SERIES:
+        raise ValueError(f"{len(series)} séries : au plus {MAX_SERIES} par graphique")
+    fig = go.Figure()
+    for (name, y), color in zip(series.items(), SERIES):
+        fig.add_trace(go.Scatter(
+            x=list(x), y=list(y), name=name, mode="lines+markers" if markers else "lines",
+            line=dict(color=color, width=LINE_WIDTH, shape="linear"),
+            marker=dict(size=8, color=color, line=dict(color=SURFACE, width=2)),
+            hovertemplate="%{y}<extra>" + name + "</extra>",
+        ))
+    fig = style_figure(fig, x_title, y_title, height)
+    fig.update_layout(hovermode="x unified")
+    return fig
+
+
+def bar_ranking(
+    labels: Sequence[str],
+    values: Sequence[float],
+    x_title: str = "",
+    highlight: Sequence[str] = (),
+    value_format: str = ",.2f",
+    height: int | None = None,
+) -> go.Figure:
+    """Barres horizontales triées (classement de postes, Pareto…), une valeur au bout.
+
+    Règles :
+      - tri décroissant de haut en bas ;
+      - barres grises (MUTED), sauf celles de `highlight` en couleur principale : la couleur
+        désigne ce dont parle la phrase, pas le rang ;
+      - barres ≤ 24 px, bout arrondi, valeur au bout de chaque barre (classement court) ;
+      - hauteur automatique : 28 px par barre.
+
+    Exemple : bar_ranking(postes, taux, "% rebut", highlight=["M12"])
+    """
+    order = np.argsort(np.asarray(values, dtype=float))  # croissant : le plus grand en haut
+    labels = [labels[i] for i in order]
+    values = [float(values[i]) for i in order]
+    colors = [PRIMARY if label in set(highlight) else MUTED for label in labels]
+    fig = go.Figure(go.Bar(
+        x=values, y=labels, orientation="h",
+        marker=dict(color=colors, cornerradius=4),
+        width=0.6,
+        text=[f"{v:{value_format}}".replace(",", " ").replace(".", ",") for v in values],
+        textposition="outside", textfont=dict(color=TEXT_SECONDARY, size=12),
+        cliponaxis=False,
+        hovertemplate="%{y} : %{x}<extra></extra>",
+    ))
+    fig = style_figure(fig, x_title, "", height or max(160, 28 * len(labels) + 40))
+    fig.update_xaxes(showgrid=True, gridcolor=GRID, showline=False)
+    fig.update_yaxes(showgrid=False, showline=True, linecolor=AXIS)
+    return fig
