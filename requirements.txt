@@ -19,3 +19,6 @@ jupyter==1.1.1
 # Qualité du code
 pytest==9.2.0
 ruff==0.17.6
+
+# Le projet lui-même (paquet qhse dans src/), en mode modifiable
+-e .

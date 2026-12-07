@@ -20,3 +20,6 @@ data/raw/*.csv
 .idea/
 Thumbs.db
 .DS_Store
+
+# Installation du paquet (pip install -e .)
+*.egg-info/
