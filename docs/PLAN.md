@@ -2,7 +2,7 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S13**: чтение Pillet (контрольные карты) + notebooks/01_exploration.ipynb
+- Следующая сессия: **S14**: src/qhse/data.py — экспорт в data/app/*.parquet + загрузка для Streamlit (st.cache_data). Чтение Pillet (анкета в конце notebooks/01_exploration.ipynb) — до S23
 - Блокеры: нет
 - Заметки: смены matin, apres_midi (2×8) + journee (finition, assemblage, contrôle), ночь — позже при необходимости; сценарий 3 = усталость в конце смены; летней остановки завода нет (упрощение); shift_reports ≈ 18 200 строк (в décolletage 1 оператор = 2 станка, параметры в `production` plant.yaml); defect_counts ≈ 61 000 строк (брак 0,6 % на станке, 7 типов), measurements ≈ 65 000 (автоконтроль оператора на 12 постах + 8 замеров C01 за смену, M09/M10 не измеряют); operator_interventions ≈ 8 500, maintenance_events ≈ 1 230, safety_events ≈ 199 (со сценариями, seed 43; точные числа — профиль в docs/data_dictionary.md); публикуемые данные: seed 43 (`period.seed`), `python -m qhse.generate`; вся цепочка — `pipeline.generate_all(cfg, seed, with_scenarios)`; `checks.py` — целостность + индикаторы 12 сценариев; база: `python -m qhse.load` → data/qhse.db, запросы: `python -m qhse.queries [NN]` (sql/queries, параметры из plant.yaml) (даты TEXT ISO с поясом, локальная дата = substr(x,1,10)), сценарии = модификаторы генераторов (scenarios.py); пакет ставится `pip install -r requirements.txt` (там `-e .`), команды `python -m qhse.…` работают из любой папки
 - План v2 (07.12.2026): с S13 анализ = интерактивный учебник «Guide statistique de l'atelier» (11 глав), 48 сессий, финиш ~07.03.2027
@@ -85,7 +85,7 @@ qhse-analytics-demo/
 - [x] **S12** `docs/data_dictionary.md`. Тег `v0.1-data`.
 
 ### W5 — Рождество (2 сессии): данные для приложения
-- [ ] **S13** Чтение Pillet (контрольные карты) + `notebooks/01_exploration.ipynb`: загрузка SQLite → pandas, проверка качества данных.
+- [x] **S13** Чтение Pillet (контрольные карты) + `notebooks/01_exploration.ipynb`: загрузка SQLite → pandas, проверка качества данных.
 - [ ] **S14** `src/qhse/data.py`: экспорт таблиц в `data/app/*.parquet` (сжато, коммитится в git) + функция загрузки для Streamlit с `st.cache_data`.
 
 ### W6 — каркас «Guide statistique de l'atelier»
