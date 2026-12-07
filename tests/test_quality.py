@@ -187,16 +187,39 @@ def test_defects_reproducible(cfg, reports, defects):
 
 
 def test_measurements_columns_and_count(cfg, measures, reports):
+    q = cfg["quality"]
     assert list(measures.columns) == MEASUREMENT_COLUMNS
-    measured = reports["workstation_id"].isin(cfg["quality"]["capability"])
-    assert len(measures) == measured.sum() * cfg["quality"]["measurements_per_shift"]
+    n_own = reports["workstation_id"].isin(q["capability"]).sum() * q["measurements_per_shift"]
+    n_ctrl = sum(
+        (reports["workstation_id"] == ws).sum() * n
+        for ws, n in q["controller_measurements"].items()
+    )
+    assert len(measures) == n_own + n_ctrl  # chaque équipe 2x8 a des postes équipés
     assert str(measures["measured_at"].dt.tz) == "Europe/Paris"
 
 
 def test_measurements_only_on_equipped_workstations(cfg, measures, reports):
     df = measures.merge(reports[["report_id", "workstation_id"]], on="report_id")
-    assert set(df["workstation_id"]) <= set(cfg["quality"]["capability"])
-    assert {"M09", "M10", "C01"}.isdisjoint(df["workstation_id"])
+    allowed = set(cfg["quality"]["capability"]) | set(cfg["quality"]["controller_measurements"])
+    assert set(df["workstation_id"]) <= allowed
+    assert set(df["origin_workstation_id"]) <= set(cfg["quality"]["capability"])
+    assert {"M09", "M10"}.isdisjoint(df["origin_workstation_id"])
+
+
+def test_operator_measures_own_workstation(cfg, measures, reports):
+    df = measures.merge(reports[["report_id", "workstation_id"]], on="report_id")
+    own = df[df["workstation_id"].isin(cfg["quality"]["capability"])]
+    assert (own["origin_workstation_id"] == own["workstation_id"]).all()
+
+
+def test_controller_samples_same_day_and_shift(cfg, measures, reports):
+    df = measures.merge(reports[["report_id", "workstation_id", "date", "shift"]], on="report_id")
+    ctrl = df[df["workstation_id"] == "C01"]
+    assert len(ctrl) > 0
+    assert ctrl["origin_workstation_id"].nunique() > 5  # prélèvements sur plusieurs machines
+    worked = set(zip(reports["date"], reports["shift"], reports["workstation_id"]))
+    sampled = zip(ctrl["date"], ctrl["shift"], ctrl["origin_workstation_id"])
+    assert all(key in worked for key in sampled)
 
 
 def test_measurements_within_shift_hours(cfg, measures, reports):
@@ -216,7 +239,9 @@ def test_measurements_resolution(cfg, measures):
 def test_measurements_capability_close_to_target(cfg, measures, reports):
     # Cpk réel sur Ø1, par poste et par pièce, proche de la cible cp × (1 - |k|)
     parts = pd.DataFrame(cfg["parts"]).set_index("part_ref")
-    df = measures.merge(reports[["report_id", "workstation_id", "part_ref"]], on="report_id")
+    own = measures[measures["origin_workstation_id"].isin(cfg["quality"]["capability"])]
+    df = own.merge(reports[["report_id", "workstation_id", "part_ref"]], on="report_id")
+    df = df[df["workstation_id"] == df["origin_workstation_id"]]  # autocontrôle : pièce connue
     for (ws_id, part), g in df.groupby(["workstation_id", "part_ref"]):
         if len(g) < 500:
             continue

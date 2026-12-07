@@ -96,6 +96,9 @@ quality:
   # cp = capabilité potentielle, k = décentrage en fraction de la demi-tolérance (signé).
   # Cpk = cp × (1 - |k|) : entre 1,0 et 1,8 selon le poste.
   measurements_per_shift: 5
+  # Contrôle par prélèvement : le contrôleur mesure des pièces de postes équipés (même jour, même équipe)
+  controller_measurements:
+    C01: 8                         # contrôle en cours (2x8) : 8 pièces par équipe
   measurement_decimals: 4          # comparateur électronique, résolution 0,0001 mm
   instrument: Comparateur électronique
   capability:

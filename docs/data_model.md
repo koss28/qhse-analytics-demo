@@ -99,10 +99,12 @@
 | kind | enum: changement_outil, reglage, changement_serie, nettoyage, autre |
 | detail | text, по желанию (например «fraise Ø3 changée») |
 
-**measurements** — замеры Ø1/Ø2, по желанию (в основном контролёр), для SPC
+**measurements** — замеры Ø1/Ø2, по желанию, для SPC: автоконтроль оператора на своём посту
+и выборочный контроль контролёра (детали с разных станков)
 | Поле | Тип |
 | --- | --- |
 | report_id | FK shift_reports |
+| origin_workstation_id | FK workstations — где сделана деталь; у оператора = его место, у контролёра выбирается (как в defect_counts) |
 | measured_at | datetime, авто |
 | d1, d2 | float, мм |
 | instrument | str, по желанию |

@@ -11,6 +11,8 @@ Qui trouve quoi :
     3. Le client renvoie des pièces ; le contrôle final (C02) les saisit -> client.
     4. Autocontrôle : sur les postes listés dans quality.capability, l'opérateur mesure
        Ø1 et Ø2 plusieurs fois par équipe (cartes de contrôle, Cp/Cpk).
+    5. Prélèvement : le contrôleur (C01) mesure des pièces de ces mêmes postes ;
+       origin_workstation_id dit de quelle machine vient la pièce (comparaison des contrôleurs).
 
 Paramètres : bloc `quality` de config/plant.yaml.
 """
@@ -20,14 +22,18 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from qhse.generate.calendar import shift_window
+from qhse.generate.calendar import TIMEZONE, shift_window
 from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md
 DEFECT_COUNT_COLUMNS = [
     "report_id", "defect_code", "origin_workstation_id", "detection_stage", "qty",
 ]
-MEASUREMENT_COLUMNS = ["report_id", "measured_at", "d1", "d2", "instrument"]
+MEASUREMENT_COLUMNS = [
+    "report_id", "origin_workstation_id", "measured_at", "d1", "d2", "instrument",
+]
+# Plan de mesures (interne) : une ligne par mesure à faire, avant le tirage des valeurs
+PLAN_COLUMNS = ["report_id", "origin_workstation_id", "part_ref", "date", "shift", "rank", "n"]
 
 # Flux aléatoires séparés : avec la même seed, shift_reports, defect_counts et measurements
 # ne réutilisent pas les mêmes tirages (np.random.default_rng([seed, flux])).
@@ -319,16 +325,134 @@ def build_defect_counts(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) 
 # --- measurements -------------------------------------------------------------
 
 
-def build_measurements(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
-    """Assemble la table measurements (autocontrôle Ø1/Ø2 sur les postes équipés).
+def operator_measurement_plan(reports: pd.DataFrame, quality: dict) -> pd.DataFrame:
+    """Plan de l'autocontrôle : quelles mesures l'opérateur fait sur son propre poste.
 
     Règles :
-        - Postes mesurés = clés de quality.capability ; les autres postes ne mesurent pas.
-        - measurements_per_shift mesures par rapport, réparties régulièrement sur l'équipe
-          (i + 0,5) / n × durée, avec ±5 min de variation, arrondies à la minute.
-        - d1 et d2 ~ Normale(μ, σ) avec (μ, σ) = process_params(cote de la pièce, cp, k du poste) :
-          même poste = même capabilité, quelle que soit la pièce.
+        - Postes équipés = clés de quality.capability ; les autres postes ne mesurent pas.
+        - measurements_per_shift mesures par rapport ; origine = poste du rapport,
+          pièce = part_ref du rapport.
+
+    Entrée :
+        reports : shift_reports.
+        quality : cfg["quality"].
+
+    Sortie :
+        DataFrame [report_id, origin_workstation_id, part_ref, date, shift, rank, n] :
+        une ligne par mesure ; rank = 0…n-1 (ordre dans l'équipe), n = mesures du rapport.
+    """
+    n = quality["measurements_per_shift"]
+    own = reports[reports["workstation_id"].isin(list(quality["capability"]))]
+    plan = own.loc[own.index.repeat(n)].reset_index(drop=True)
+    plan["origin_workstation_id"] = plan["workstation_id"]
+    plan["rank"] = np.tile(np.arange(n), len(own))
+    plan["n"] = n
+    return plan[PLAN_COLUMNS]
+
+
+def controller_measurement_plan(
+    reports: pd.DataFrame,
+    quality: dict,
+    rng: np.random.Generator,
+) -> pd.DataFrame:
+    """Plan du contrôle par prélèvement : le contrôleur mesure des pièces d'autres postes.
+
+    Règles :
+        - Postes de contrôle = clés de quality.controller_measurements (ex. C01 : 8 pièces).
+        - Chaque pièce vient d'un poste équipé (quality.capability) qui a travaillé
+          LE MÊME JOUR et DANS LA MÊME ÉQUIPE, tiré au hasard (avec remise).
+        - Pièce mesurée = part_ref du rapport de ce poste pour cette équipe.
+        - S'il n'y a aucun poste équipé dans l'équipe, le contrôleur ne mesure rien.
+
+    Entrée / sortie : comme operator_measurement_plan (+ rng).
+    """
+    equipped = reports[reports["workstation_id"].isin(list(quality["capability"]))]
+    candidates = dict(tuple(equipped.groupby(["date", "shift"])))
+    rows = []
+    for ctrl_ws, n in quality["controller_measurements"].items():
+        controls = reports[reports["workstation_id"] == ctrl_ws]
+        keys = zip(controls["report_id"], controls["date"], controls["shift"])
+        for report_id, day, shift in keys:
+            pool = candidates.get((day, shift))
+            if pool is None:
+                continue
+            picked = rng.integers(0, len(pool), size=n)  # indices des postes prélevés
+            for rank, i in enumerate(picked):
+                rows.append({
+                    "report_id": report_id,
+                    "origin_workstation_id": pool["workstation_id"].iloc[i],
+                    "part_ref": pool["part_ref"].iloc[i],
+                    "date": day,
+                    "shift": shift,
+                    "rank": rank,
+                    "n": n,
+                })
+    return pd.DataFrame(rows, columns=PLAN_COLUMNS)
+
+
+def measure(plan: pd.DataFrame, cfg: dict, rng: np.random.Generator) -> pd.DataFrame:
+    """Transforme un plan de mesures en mesures : heure, Ø1, Ø2, instrument.
+
+    Règles :
+        - Heure : début d'équipe + (rank + 0,5) / n × durée de l'équipe, ±5 min, à la minute.
+        - d1, d2 ~ Normale(μ, σ), (μ, σ) = process_params(cote de la pièce, cp et k du poste
+          d'ORIGINE) : la capabilité est celle de la machine qui a fait la pièce,
+          quel que soit celui qui mesure.
         - Arrondi à measurement_decimals décimales (résolution de l'instrument).
+
+    Entrée :
+        plan : sortie de operator_measurement_plan / controller_measurement_plan.
+        cfg : configuration complète ; rng : générateur numpy.
+
+    Sortie :
+        DataFrame avec exactement les colonnes MEASUREMENT_COLUMNS (même ordre que plan).
+    """
+    quality = cfg["quality"]
+    plan = plan.reset_index(drop=True)
+
+    # A. Heure de mesure : début d'équipe + position régulière + petite variation
+    windows = {
+        (d, s): shift_window(pd.Timestamp(d), s, cfg["shifts"]["hours"])
+        for d, s in plan[["date", "shift"]].drop_duplicates().itertuples(index=False)
+    }
+    keys = list(zip(plan["date"], plan["shift"]))
+    starts = pd.Series([windows[key][0] for key in keys], dtype=f"datetime64[ns, {TIMEZONE}]")
+    durations_min = np.array(
+        [(windows[key][1] - windows[key][0]).total_seconds() / 60 for key in keys]
+    )
+    position = (plan["rank"].to_numpy() + 0.5) / plan["n"].to_numpy()
+    offset_min = position * durations_min + rng.normal(0, 5, len(plan))
+    offset_min = np.clip(offset_min, 0, durations_min)
+    measured_at = (starts + pd.to_timedelta(offset_min, unit="min")).dt.floor("min")
+
+    # B. Réglage (μ) et dispersion (σ) de la machine d'origine, puis tirage des cotes
+    cap = pd.DataFrame(quality["capability"]).T  # index = poste, colonnes cp, k
+    parts = pd.DataFrame(cfg["parts"]).set_index("part_ref").loc[plan["part_ref"]]
+    cp = plan["origin_workstation_id"].map(cap["cp"]).to_numpy(dtype=float)
+    k = plan["origin_workstation_id"].map(cap["k"]).to_numpy(dtype=float)
+    values = {}
+    for dim in ("d1", "d2"):
+        mu, sigma = process_params(
+            parts[f"{dim}_nominal"].to_numpy(),
+            parts[f"{dim}_tol_low"].to_numpy(),
+            parts[f"{dim}_tol_high"].to_numpy(),
+            cp,
+            k,
+        )
+        values[dim] = np.round(rng.normal(mu, sigma), quality["measurement_decimals"])
+
+    return pd.DataFrame({
+        "report_id": plan["report_id"].to_numpy(),
+        "origin_workstation_id": plan["origin_workstation_id"].to_numpy(),
+        "measured_at": measured_at,  # Series avec fuseau (même index 0…n-1)
+        "d1": values["d1"],
+        "d2": values["d2"],
+        "instrument": quality["instrument"],
+    })[MEASUREMENT_COLUMNS]
+
+
+def build_measurements(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
+    """Assemble la table measurements : autocontrôle des opérateurs + prélèvements du contrôle.
 
     Entrée :
         cfg : configuration (load_plant_config()).
@@ -341,51 +465,15 @@ def build_measurements(cfg: dict, shift_reports: pd.DataFrame, seed: int = 42) -
     """
     rng = np.random.default_rng([seed, MEASUREMENT_STREAM])
     quality = cfg["quality"]
-    n_per_shift = quality["measurements_per_shift"]
-
-    # A. Rapports des postes équipés, puis n lignes par rapport
-    cap = pd.DataFrame(quality["capability"]).T  # index = poste, colonnes cp, k
-    measured = shift_reports[shift_reports["workstation_id"].isin(cap.index)]
-    df = measured.loc[measured.index.repeat(n_per_shift)].reset_index(drop=True)
-    rank = np.tile(np.arange(n_per_shift), len(measured))  # 0, 1, …, n-1 pour chaque rapport
-
-    # B. Heure de mesure : début d'équipe + position régulière + petite variation
-    windows = {
-        (d, s): shift_window(pd.Timestamp(d), s, cfg["shifts"]["hours"])
-        for d, s in df[["date", "shift"]].drop_duplicates().itertuples(index=False)
-    }
-    starts = pd.Series([windows[(d, s)][0] for d, s in zip(df["date"], df["shift"])])
-    durations_min = np.array(
-        [(windows[(d, s)][1] - windows[(d, s)][0]).total_seconds() / 60
-         for d, s in zip(df["date"], df["shift"])]
+    plan = pd.concat(
+        [
+            operator_measurement_plan(shift_reports, quality),
+            controller_measurement_plan(shift_reports, quality, rng),
+        ],
+        ignore_index=True,
     )
-    offset_min = (rank + 0.5) / n_per_shift * durations_min + rng.normal(0, 5, len(df))
-    offset_min = np.clip(offset_min, 0, durations_min)
-    measured_at = (starts + pd.to_timedelta(offset_min, unit="min")).dt.floor("min")
-
-    # C. Réglage (μ) et dispersion (σ) de chaque ligne, puis tirage des cotes
-    parts = pd.DataFrame(cfg["parts"]).set_index("part_ref").loc[df["part_ref"]]
-    cp = df["workstation_id"].map(cap["cp"]).to_numpy(dtype=float)
-    k = df["workstation_id"].map(cap["k"]).to_numpy(dtype=float)
-    values = {}
-    for dim in ("d1", "d2"):
-        mu, sigma = process_params(
-            parts[f"{dim}_nominal"].to_numpy(),
-            parts[f"{dim}_tol_low"].to_numpy(),
-            parts[f"{dim}_tol_high"].to_numpy(),
-            cp,
-            k,
-        )
-        values[dim] = np.round(rng.normal(mu, sigma), quality["measurement_decimals"])
-
-    out = pd.DataFrame({
-        "report_id": df["report_id"].to_numpy(),
-        "measured_at": measured_at,  # Series avec fuseau (même index 0…n-1 que out)
-        "d1": values["d1"],
-        "d2": values["d2"],
-        "instrument": quality["instrument"],
-    })
-    return out.sort_values(["report_id", "measured_at"], ignore_index=True)[MEASUREMENT_COLUMNS]
+    out = measure(plan, cfg, rng)
+    return out.sort_values(["report_id", "measured_at"], ignore_index=True)
 
 
 # --- Écriture -----------------------------------------------------------------
