@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 
 from qhse.metrics import skewness
-from qhse.simulation import SHAPES, simulate_normal, simulate_shape, simulate_subgroups
+from qhse.simulation import (
+    SHAPES,
+    simulate_normal,
+    simulate_process_change,
+    simulate_shape,
+    simulate_subgroups,
+)
 
 
 def test_simulate_normal_reproducible():
@@ -70,3 +76,25 @@ def test_simulate_subgroups_invalid():
         simulate_subgroups(0, 5)
     with pytest.raises(ValueError):
         simulate_subgroups(10, 0)
+
+
+# --- Chapitre 4 : changement dans le procédé ------------------------------------------------
+
+
+def test_simulate_process_change_shift_and_dispersion():
+    g = simulate_process_change(4000, 5, 2000, shift=1.5, sigma_factor=2.0, mean=10.0,
+                                sigma=3.0)
+    before, after = g[:2000], g[2000:]
+    assert before.mean() == pytest.approx(10.0, abs=0.1)
+    assert before.std(ddof=1) == pytest.approx(3.0, rel=0.03)
+    assert after.mean() == pytest.approx(10.0 + 1.5 * 3.0, abs=0.2)  # décalage en σ
+    assert after.std(ddof=1) == pytest.approx(6.0, rel=0.03)
+
+
+def test_simulate_process_change_no_change_and_invalid():
+    same = simulate_process_change(10, 5, 5, seed=3)
+    assert np.array_equal(same, simulate_shape((10, 5), "normale", 0.0, 1.0, 3))
+    with pytest.raises(ValueError):
+        simulate_process_change(10, 5, 11)
+    with pytest.raises(ValueError):
+        simulate_process_change(10, 5, 5, sigma_factor=0)

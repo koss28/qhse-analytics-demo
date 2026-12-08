@@ -99,3 +99,43 @@ def simulate_subgroups(
     if n_subgroups < 1 or subgroup_size < 1:
         raise ValueError("n_subgroups et subgroup_size doivent être ≥ 1")
     return simulate_shape((n_subgroups, subgroup_size), shape, mean, sigma, seed)
+
+
+
+# --- Chapitre 4 : un changement dans le procédé --------------------------------------------
+
+
+def simulate_process_change(
+    n_subgroups: int,
+    subgroup_size: int,
+    change_at: int,
+    shift: float = 0.0,
+    sigma_factor: float = 1.0,
+    mean: float = 0.0,
+    sigma: float = 1.0,
+    seed: int = 42,
+) -> np.ndarray:
+    """Sous-groupes d'une machine qui CHANGE à un moment donné (pour les cartes de contrôle).
+
+    Règles :
+      - sous-groupes 0 à change_at − 1 : machine normale (moyenne `mean`, écart-type `sigma`) ;
+      - à partir de change_at : la moyenne se décale de `shift` × σ (décentrage : outil qui
+        s'use, réglage déplacé) et/ou σ est multiplié par `sigma_factor` (dispersion : jeu,
+        vibration, matière irrégulière) ;
+      - loi normale.
+
+    Entrée : nombre de sous-groupes, taille n, indice du changement (0 ≤ change_at ≤
+             n_subgroups), décalage en σ, facteur de σ (> 0), moyenne, σ, graine.
+    Sortie : tableau (n_subgroups, subgroup_size).
+    Exemple : simulate_process_change(40, 5, 25, shift=1.5) -> décalage de 1,5σ dès le 26e.
+    """
+    if not 0 <= change_at <= n_subgroups:
+        raise ValueError("change_at doit être entre 0 et n_subgroups")
+    if sigma_factor <= 0:
+        raise ValueError("sigma_factor doit être > 0")
+    # A. toutes les pièces centrées réduites ; B. moyenne et σ de chaque ligne
+    z = simulate_shape((n_subgroups, subgroup_size), "normale", 0.0, 1.0, seed)
+    after = np.arange(n_subgroups) >= change_at
+    row_sigma = np.where(after, sigma * sigma_factor, sigma)[:, None]
+    row_mean = np.where(after, mean + shift * sigma, mean)[:, None]
+    return row_mean + row_sigma * z

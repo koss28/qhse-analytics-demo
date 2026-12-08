@@ -358,3 +358,51 @@ def bar_ranking(
     fig.update_xaxes(showgrid=True, gridcolor=GRID, showline=False)
     fig.update_yaxes(showgrid=False, showline=True, linecolor=AXIS)
     return fig
+
+
+def control_chart(
+    x: Sequence,
+    values: Sequence[float],
+    center: float,
+    lcl: float | None,
+    ucl: float | None,
+    y_title: str,
+    out: Sequence[bool] | None = None,
+    center_label: str = "Centre",
+    x_title: str = "sous-groupe",
+    height: int = 260,
+) -> go.Figure:
+    """Carte de contrôle : une valeur par sous-groupe dans l'ordre du temps, centre et limites.
+
+    Règles :
+      - points reliés en couleur principale (l'ordre du temps compte : on lit des séries) ;
+      - limites de contrôle LIC / LSC en pointillés orange (add_limits, kind="control") ;
+        une limite à None n'est pas tracée (une LIC égale à 0, celle d'une carte R pour n ≤ 6,
+        est tracée) ;
+      - ligne centrale grise, nommée (x̿, R̄…) ;
+      - points hors limites (`out`) en rouge « critique », plus gros : c'est le signal.
+
+    Entrée : abscisses, valeurs, centre, limites, titre de l'axe y, masque hors limites,
+             libellé du centre, titre de l'axe x, hauteur.
+    Exemple : control_chart(range(40), moyennes, 0, -3, 3, "moyenne (µm)", out=hors,
+                            center_label="x̿")
+    """
+    x, values = list(x), [float(v) for v in values]
+    fig = go.Figure(go.Scatter(
+        x=x, y=values, mode="lines+markers", name="sous-groupes", showlegend=False,
+        line=dict(color=PRIMARY, width=LINE_WIDTH),
+        marker=dict(size=6, color=PRIMARY),
+        hovertemplate="%{x} : %{y:.3f}<extra></extra>",
+    ))
+    if out is not None:
+        mask = [bool(o) for o in out]
+        fig.add_trace(go.Scatter(
+            x=[xi for xi, m in zip(x, mask) if m], y=[v for v, m in zip(values, mask) if m],
+            mode="markers", name="hors limites", showlegend=False,
+            marker=dict(size=10, color=CRITICAL, line=dict(color=SURFACE, width=2)),
+            hovertemplate="%{x} : %{y:.3f} (hors limites)<extra></extra>",
+        ))
+    fig = style_figure(fig, x_title, y_title, height, legend=False)
+    add_center(fig, center, center_label, axis="y")
+    add_limits(fig, lcl, ucl, kind="control", axis="y")
+    return fig

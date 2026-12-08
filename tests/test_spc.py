@@ -7,8 +7,11 @@ import pandas as pd
 import pytest
 
 from qhse.spc import (
+    A2,
     CPK_TARGET,
     D2,
+    D3,
+    D4,
     MEANS_RATIO_ALERT,
     capability,
     capability_indices,
@@ -21,6 +24,9 @@ from qhse.spc import (
     sigma_of_means,
     subgroup_stats,
     within_subgroup_sigma,
+    xbar_r,
+    xbar_r_limits,
+    xbar_r_signal,
 )
 
 
@@ -218,3 +224,64 @@ def test_means_zone():
     assert high == pytest.approx(3 * 0.2 / math.sqrt(5))
     assert low == pytest.approx(-high)
     assert means_zone(1.0, 0.5, 1, k=2) == (0.0, 2.0)
+
+
+# --- Cartes X̄ / R (chapitre 4) ------------------------------------------------------------
+
+
+def test_xbar_r_limits_pillet_example():
+    # Pillet, « Appliquer la maîtrise statistique des processus », p. 57 :
+    # diamètre 10 mm, n = 5, R̄ = 0,04 mm -> X̄ 9,977 à 10,023 ; R 0 à 0,085
+    lim = xbar_r_limits(10.0, 0.04, 5)
+    assert lim["xbar_lcl"] == pytest.approx(9.977, abs=5e-4)
+    assert lim["xbar_ucl"] == pytest.approx(10.023, abs=5e-4)
+    assert lim["r_lcl"] == 0.0
+    assert lim["r_ucl"] == pytest.approx(0.085, abs=5e-4)
+    assert lim["xbar_center"] == 10.0 and lim["r_center"] == 0.04
+
+
+def test_constants_consistent_with_d2():
+    # A2 = 3 / (d2 · √n) : A2·R̄ = 3 σ/√n avec σ = R̄/d2 (chapitre 3)
+    for n in A2:
+        assert A2[n] == pytest.approx(3 / (D2[n] * math.sqrt(n)), abs=2e-3)
+        assert D3[n] < 1 < D4[n]
+    assert (A2[5], D3[5], D4[5]) == (0.577, 0.0, 2.114)  # valeurs de Pillet
+
+
+def test_xbar_r_limits_invalid():
+    with pytest.raises(ValueError):
+        xbar_r_limits(0, 1, 11)
+    with pytest.raises(ValueError):
+        xbar_r_limits(0, -1, 5)
+
+
+def test_xbar_r_flags_and_reference():
+    # 3 sous-groupes de référence calmes, puis un 4e décalé
+    values = pd.Series([0, 1, 2, 1, 2, 3, 0, 1, 2, 10, 11, 12], dtype=float)
+    groups = pd.Series(["a"] * 3 + ["b"] * 3 + ["c"] * 3 + ["d"] * 3)
+    stats, lim = xbar_r(values, groups, reference=3)
+    assert list(stats.index) == ["a", "b", "c", "d"]  # ordre d'apparition (temps)
+    assert lim["n"] == 3 and lim["r_center"] == 2.0
+    assert lim["xbar_center"] == pytest.approx(4 / 3)
+    assert list(stats["xbar_out"]) == [False, False, False, True]
+    assert not stats["r_out"].any()
+    assert xbar_r_signal(stats) == "centrage"
+    # sans référence, le point anormal entre dans le calcul et élargit les limites
+    _, all_lim = xbar_r(values, groups)
+    assert all_lim["xbar_center"] > lim["xbar_center"]
+
+
+def test_xbar_r_ignores_other_sizes_and_empty_reference():
+    values = pd.Series([0, 1, 2, 3, 4, 5, 9], dtype=float)
+    groups = pd.Series(["a", "a", "a", "b", "b", "b", "c"])  # c : 1 seule pièce
+    stats, _ = xbar_r(values, groups)
+    assert list(stats.index) == ["a", "b"]
+    with pytest.raises(ValueError):
+        xbar_r(values, groups, reference=0)
+
+
+def test_xbar_r_signal_reads_r_first():
+    base = pd.DataFrame({"xbar_out": [False, True], "r_out": [False, False]})
+    assert xbar_r_signal(base) == "centrage"
+    assert xbar_r_signal(base.assign(r_out=[True, False])) == "dispersion"  # R d'abord
+    assert xbar_r_signal(base.assign(xbar_out=False)) == "stable"

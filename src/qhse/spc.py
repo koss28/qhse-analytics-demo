@@ -2,7 +2,7 @@
 
 Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk. Chapitre 3 : dispersion des moyennes (σ/√n,
 sous-groupes, zone habituelle des moyennes).
-Chapitre 4 : cartes X̄/R (à venir).
+Chapitre 4 : cartes X̄/R (limites, points hors limites).
 
 Conventions retenues dans le guide (usages courants de l'industrie, pas des paramètres du
 modèle de données) : un poste est « capable » si Cpk ≥ 1,33 ; en dessous de 1,0, il produit
@@ -87,7 +87,7 @@ def diagnose(cp: float, cpk: float, target: float = CPK_TARGET) -> str:
 # --- Capabilité sur des mesures réelles ---------------------------------------------------
 
 # Constante d2 : espérance de l'étendue R d'un sous-groupe de n pièces d'une loi normale
-# d'écart-type 1. Donc σ ≈ R̄ / d2. Valeurs des tables MSP (à vérifier avec Pillet en S23).
+# d'écart-type 1. Donc σ ≈ R̄ / d2. Valeurs des tables MSP (n = 5 vérifié avec Pillet, S23).
 D2 = {2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534, 7: 2.704, 8: 2.847, 9: 2.970,
       10: 3.078}
 
@@ -99,11 +99,12 @@ def subgroup_stats(values: pd.Series, subgroups: pd.Series) -> pd.DataFrame:
     les 5 pièces mesurées pendant une équipe).
 
     Entrée : valeurs et identifiant de sous-groupe (même index).
-    Sortie : DataFrame indexé par sous-groupe : n, mean, range (= max − min).
+    Sortie : DataFrame indexé par sous-groupe, dans l'ordre d'apparition (= ordre
+             chronologique si les mesures sont triées par date) : n, mean, range (= max − min).
     Exemple : valeurs [1, 3, 2, 2], sous-groupes [a, a, b, b]
               -> a : n 2, mean 2, range 2 ; b : n 2, mean 2, range 0
     """
-    grouped = pd.DataFrame({"x": values, "g": subgroups}).dropna().groupby("g")["x"]
+    grouped = pd.DataFrame({"x": values, "g": subgroups}).dropna().groupby("g", sort=False)["x"]
     return pd.DataFrame({"n": grouped.size(), "mean": grouped.mean(),
                          "range": grouped.max() - grouped.min()})
 
@@ -267,3 +268,95 @@ def means_zone(center: float, sigma: float, n: int, k: float = 3.0) -> tuple[flo
     """
     half = k * sigma_of_means(sigma, n)
     return center - half, center + half
+
+
+# --- Cartes de contrôle X̄ / R (chapitre 4) ------------------------------------------------
+
+# Constantes des cartes X̄/R pour des sous-groupes de n pièces (tables MSP ; n = 5 vérifié
+# avec Pillet : A2 = 0,577, D3 = 0, D4 = 2,114).
+#   A2 = 3 / (d2 · √n) : passe de R̄ à 3σ/√n, la demi-largeur de la zone des moyennes ;
+#   D3, D4 : limites de l'étendue R (D3 = 0 jusqu'à n = 6 : une étendue ne peut pas être < 0).
+A2 = {2: 1.880, 3: 1.023, 4: 0.729, 5: 0.577, 6: 0.483, 7: 0.419, 8: 0.373, 9: 0.337,
+      10: 0.308}
+D3 = {2: 0.0, 3: 0.0, 4: 0.0, 5: 0.0, 6: 0.0, 7: 0.076, 8: 0.136, 9: 0.184, 10: 0.223}
+D4 = {2: 3.267, 3: 2.574, 4: 2.282, 5: 2.114, 6: 2.004, 7: 1.924, 8: 1.864, 9: 1.816,
+      10: 1.777}
+
+
+def xbar_r_limits(xbar_bar: float, r_bar: float, n: int) -> dict[str, float]:
+    """Limites des cartes X̄ et R à partir de la moyenne des moyennes et de l'étendue moyenne.
+
+    Formules (n = taille des sous-groupes) :
+      carte X̄ : centre x̿, LIC = x̿ − A2·R̄, LSC = x̿ + A2·R̄ ;
+      carte R : centre R̄, LIC = D3·R̄, LSC = D4·R̄.
+    A2·R̄ = 3 · (R̄/d2) / √n = 3 σ/√n : c'est la zone habituelle des moyennes du chapitre 3,
+    calculée directement avec l'étendue (plus simple à l'atelier qu'un écart-type).
+
+    Entrée : x̿, R̄ ≥ 0, n entre 2 et 10.
+    Sortie : {"xbar_center", "xbar_lcl", "xbar_ucl", "r_center", "r_lcl", "r_ucl"}.
+    Exemple (Pillet, p. 57) : xbar_r_limits(10, 0.04, 5)
+        -> carte X̄ 9,977 à 10,023 ; carte R 0 à 0,085.
+    """
+    if n not in A2:
+        raise ValueError(f"n = {n} : constantes disponibles pour n de 2 à 10")
+    if r_bar < 0:
+        raise ValueError("R̄ doit être ≥ 0")
+    return {"xbar_center": xbar_bar, "xbar_lcl": xbar_bar - A2[n] * r_bar,
+            "xbar_ucl": xbar_bar + A2[n] * r_bar, "r_center": r_bar,
+            "r_lcl": D3[n] * r_bar, "r_ucl": D4[n] * r_bar}
+
+
+def xbar_r(values: pd.Series, subgroups: pd.Series,
+           reference: int | None = None) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Carte X̄/R : moyenne et étendue de chaque sous-groupe, limites, points hors limites.
+
+    Étapes :
+      A. moyenne et étendue de chaque sous-groupe, dans l'ordre d'apparition (subgroup_stats) ;
+      B. période de référence : les `reference` premiers sous-groupes (tous si None). On y
+         calcule x̿ et R̄, puis les limites (xbar_r_limits). Idée : on fixe les limites sur une
+         période où la machine tourne normalement, puis on les GARDE pour surveiller la suite ;
+         recalculer les limites avec les points anormaux les élargirait et cacherait le problème ;
+      C. chaque sous-groupe : hors limites sur la carte X̄ ? sur la carte R ?
+
+    Règles : n = taille la plus fréquente des sous-groupes (2 à 10) ; les sous-groupes d'une
+    autre taille sont ignorés (les constantes dépendent de n).
+
+    Entrée : mesures, sous-groupe de chaque mesure (même index), taille de la référence.
+    Sortie : (sous-groupes : n, mean, range, xbar_out, r_out ; limites : xbar_r_limits + "n").
+    Exemple : xbar_r(mesures["d1_pos"], mesures["report_id"], reference=20)
+    """
+    # A. résumé des sous-groupes, une seule taille n
+    stats = subgroup_stats(values, subgroups)
+    n = int(stats["n"].mode().iloc[0])
+    stats = stats[stats["n"] == n].copy()
+    # B. limites calculées sur la période de référence
+    ref = stats if reference is None else stats.iloc[:reference]
+    if ref.empty:
+        raise ValueError("période de référence vide")
+    limits = xbar_r_limits(float(ref["mean"].mean()), float(ref["range"].mean()), n)
+    # C. points hors limites
+    stats["xbar_out"] = (stats["mean"] < limits["xbar_lcl"]) | (stats["mean"] > limits["xbar_ucl"])
+    stats["r_out"] = (stats["range"] < limits["r_lcl"]) | (stats["range"] > limits["r_ucl"])
+    return stats, {**limits, "n": n}
+
+
+def xbar_r_signal(stats: pd.DataFrame) -> str:
+    """Que dit la carte X̄/R ? Lecture dans l'ordre recommandé : la carte R D'ABORD.
+
+    Règles (Pillet : « on analyse toujours la carte R avant la carte X̄ ») :
+      - un point hors limites sur la carte R -> "dispersion" : la machine est devenue moins
+        régulière (jeu, vibration, matière) ; tant que R n'est pas maîtrisée, la carte X̄ n'est
+        pas interprétable, car ses limites sont calculées avec R̄ ;
+      - sinon, un point hors limites sur la carte X̄ -> "centrage" : la moyenne a bougé
+        (usure d'outil, réglage) : recentrer ;
+      - sinon -> "stable" : ne pas toucher à la machine (la régler quand même ajouterait de
+        la dispersion).
+
+    Entrée : sous-groupes renvoyés par xbar_r (colonnes xbar_out, r_out).
+    Sortie : "dispersion", "centrage" ou "stable".
+    """
+    if stats["r_out"].any():
+        return "dispersion"
+    if stats["xbar_out"].any():
+        return "centrage"
+    return "stable"

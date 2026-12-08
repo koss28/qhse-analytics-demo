@@ -117,3 +117,17 @@ def test_dumbbell():
     assert (end.name, end.marker.color) == ("Cp", plots.PRIMARY)
     assert list(fig.layout.yaxis.categoryarray) == ["M04", "M12"]  # premier en haut
     assert fig.layout.showlegend
+
+
+
+def test_control_chart():
+    fig = plots.control_chart([1, 2, 3], [0.1, 0.5, 2.0], 0.0, -1.0, 1.0, "x̄",
+                              out=[False, False, True], center_label="x̿")
+    line, alarms = fig.data
+    assert line.line.color == plots.PRIMARY
+    assert list(alarms.x) == [3] and alarms.marker.color == plots.CRITICAL
+    colors = [s.line.color for s in fig.layout.shapes]
+    assert colors.count(plots.WARNING) == 2  # LIC et LSC
+    assert [a.text for a in fig.layout.annotations] == ["x̿", "LIC", "LSC"]
+    assert all(s.y0 == s.y1 for s in fig.layout.shapes)  # lignes horizontales
+    assert len(plots.control_chart([1], [0.0], 0.0, 0.0, 1.0, "R").data) == 1  # sans masque
