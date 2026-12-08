@@ -216,8 +216,8 @@ def test_chapter3_application_block():
 
 def test_chapter4_default_shift_signals_on_xbar_only():
     at = run_page(get_chapter(4).path)
-    assert _metric(at, "Points hors limites, carte R") == "0"
-    assert int(_metric(at, "Points hors limites, carte X̄")) > 0
+    assert _metric(at, "Points signalés, carte R") == "0"
+    assert int(_metric(at, "Points signalés, carte X̄")) > 0
     assert _metric(at, "Fausses alertes avant") == "0"
     assert "la moyenne a bougé" in at.warning[0].value
 
@@ -227,5 +227,22 @@ def test_chapter4_no_change_then_dispersion():
     at.slider[0].set_value(0.0).run()
     assert "on ne touche à rien" in at.success[0].value
     at.slider[1].set_value(2.0).run()
-    assert int(_metric(at, "Points hors limites, carte R")) > 0
+    assert int(_metric(at, "Points signalés, carte R")) > 0
     assert "dispersion a augmenté" in at.error[0].value
+
+
+
+def test_chapter4_small_shift_needs_run_rules():
+    at = run_page(get_chapter(4).path)
+    at.slider[0].set_value(0.5).run()
+    assert "on ne touche à rien" in at.success[0].value
+    assert any("Activez les règles" in i.value for i in at.info)
+    at.toggle[0].set_value(True).run()
+    assert "la moyenne a bougé" in at.warning[0].value
+    assert _metric(at, "Fausses alertes avant") == "0"
+
+
+def test_chapter4_detection_speed_text():
+    at = run_page(get_chapter(4).path)
+    text = next(m.value for m in at.markdown if "petit décalage" in m.value)
+    assert "33 équipes" in text and "370" in text  # point hors limites seul, 0,5σ et 0σ
