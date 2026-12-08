@@ -169,3 +169,32 @@ def test_chapter2_application_block():
     at.radio[0].set_value("d2").run()
     assert not at.exception
     assert any(m.value.startswith("**Conclusion (d2)") for m in at.markdown)
+
+
+# --- Chapitre 3 ----------------------------------------------------------------------------
+
+
+def _number(text):
+    return float(text.split()[0].replace(",", "."))
+
+
+def test_chapter3_default_means_tighter_than_pieces():
+    at = run_page(get_chapter(3).path)
+    pieces = _number(_metric(at, "σ des pièces"))
+    means = _number(_metric(at, "σ des moyennes (tirage)"))
+    assert _metric(at, "σ / √n (formule)") == "1,34 µm"  # 3 / √5
+    assert means == pytest.approx(pieces / 5 ** 0.5, rel=0.1)
+    before, after = _metric(at, "Asymétrie : pièces → moyennes").split(" → ")
+    assert _number(after) < _number(before)  # TCL : les moyennes se symétrisent
+
+
+def test_chapter3_n1_and_n25():
+    at = run_page(get_chapter(3).path)
+    at.slider[0].set_value(1).run()
+    assert _metric(at, "σ des moyennes (tirage)") == _metric(at, "σ des pièces")
+    assert any("n = 1" in i.value for i in at.info)
+    at.slider[0].set_value(25).run()
+    assert _metric(at, "σ / √n (formule)") == "0,60 µm"
+    assert "5,0 fois plus serrées" in at.success[0].value
+    at.radio[0].set_value("normale").run()
+    assert not at.exception
