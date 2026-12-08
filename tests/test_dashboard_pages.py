@@ -321,3 +321,15 @@ def test_chapter6_z_with_few_pieces_misses():
     assert "au lieu des 95 %" in at.error[0].value
     at.select_slider[0].set_value(0.99).run()
     assert not at.exception
+
+
+
+def test_chapter6_application_m12_and_short_cpk_study():
+    at = run_page(get_chapter(6).path)
+    assert "M12 fait vraiment plus" in at.success[-1].value  # un mois suffit (scénario 2)
+    assert int(_metric(at, "Indécis")) >= 6  # 25 pièces : la plupart indécises
+    at.radio[0].set_value("une semaine").run()
+    assert "ne peut pas" in at.warning[0].value  # une semaine ne suffit pas
+    at.select_slider[1].set_value(0).run()  # toutes les pièces : plus d'indécis
+    assert _metric(at, "Indécis") == "0"
+    assert _metric(at, "Capables (prouvé)") == "8"  # comme au chapitre 2 (d1)
