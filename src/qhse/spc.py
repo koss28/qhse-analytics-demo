@@ -529,3 +529,45 @@ def p_chart(defectives: Sequence[float], sizes: Sequence[float],
     # D. hors limites
     table["out"] = (table["p"] < table["lcl"]) | (table["p"] > table["ucl"])
     return table, p_bar
+
+
+# --- Alerte avant un événement (chapitre 4, données) -----------------------------------------
+
+
+def alert_lead_times(times: pd.Series, alerts: pd.Series, events: Sequence[pd.Timestamp],
+                     window_days: float = 21) -> tuple[pd.DataFrame, int]:
+    """La carte avait-elle donné l'alerte AVANT chaque événement (panne, casse) ? Combien avant ?
+
+    Règles :
+      - fenêtre d'un événement : les `window_days` jours qui le précèdent (l'événement exclu) ;
+      - « première alerte » = premier sous-groupe signalé dans la fenêtre ; avance = temps entre
+        cette alerte et l'événement, en jours et en sous-groupes (équipes) ;
+      - les alertes HORS de toutes les fenêtres sont comptées à part : ce sont des alertes sans
+        événement à la suite (fausses alertes, ou causes que le registre ne montre pas).
+
+    Entrée : date de chaque sous-groupe, alerte (booléen, même index), dates des événements,
+             largeur de la fenêtre en jours.
+    Sortie : (une ligne par événement : event, first_alert, days_before, subgroups_before,
+              alerts_in_window ; nombre d'alertes hors fenêtres).
+    Exemple : casse le 15/05, première alerte le 06/05 -> days_before 8 (jours entiers).
+    """
+    times = pd.Series(times)
+    alerts = pd.Series(alerts, index=times.index).astype(bool)
+    in_any_window = pd.Series(False, index=times.index)
+    rows = []
+    for event in events:
+        # A. sous-groupes de la fenêtre qui précède l'événement
+        window = (times < event) & (times >= event - pd.Timedelta(days=window_days))
+        in_any_window |= window
+        flagged = times[window & alerts]
+        # B. première alerte et avance
+        first = flagged.min() if len(flagged) else pd.NaT
+        rows.append({
+            "event": event, "first_alert": first,
+            "days_before": (event - first).days if len(flagged) else None,
+            "subgroups_before": int((window & (times >= first)).sum()) if len(flagged) else 0,
+            "alerts_in_window": int(len(flagged)),
+        })
+    # C. alertes sans événement à la suite
+    others = int((alerts & ~in_any_window).sum())
+    return pd.DataFrame(rows), others

@@ -15,6 +15,7 @@ from qhse.spc import (
     MEANS_RATIO_ALERT,
     RULES,
     RUN_RULE,
+    alert_lead_times,
     arl_limits_only,
     capability,
     capability_indices,
@@ -379,3 +380,34 @@ def test_p_chart_variable_sizes_and_zero_production():
     assert table["ucl"].iloc[0] > table["ucl"].iloc[1]  # petite équipe : limites plus larges
     with pytest.raises(ValueError):
         p_chart([0], [0])
+
+
+# --- Alerte avant un événement ----------------------------------------------------------------
+
+
+def _days(*days):
+    return pd.Series(pd.to_datetime([f"2024-05-{d:02d} 08:00" for d in days])
+                     .tz_localize("Europe/Paris"))
+
+
+def test_alert_lead_times():
+    times = _days(1, 2, 3, 6, 7, 8, 20, 21)
+    alerts = pd.Series([True, False, False, True, False, True, False, True])
+    event = pd.Timestamp("2024-05-10 10:00", tz="Europe/Paris")
+    lead, others = alert_lead_times(times, alerts, [event], window_days=7)
+    row = lead.iloc[0]
+    assert row["first_alert"] == times[3]  # le 1er mai est hors fenêtre (> 7 jours avant)
+    assert row["days_before"] == 4
+    assert row["subgroups_before"] == 3  # équipes du 6, 7 et 8 mai
+    assert row["alerts_in_window"] == 2
+    assert others == 2  # le 1er et le 21 mai : alertes sans casse à la suite
+
+
+def test_alert_lead_times_no_alert_and_no_event():
+    times = _days(1, 2, 3)
+    lead, others = alert_lead_times(times, pd.Series([False] * 3),
+                                    [pd.Timestamp("2024-05-04", tz="Europe/Paris")])
+    assert lead.iloc[0]["days_before"] is None and lead.iloc[0]["subgroups_before"] == 0
+    assert others == 0
+    empty, others = alert_lead_times(times, pd.Series([True] * 3), [])
+    assert empty.empty and others == 3
