@@ -333,3 +333,29 @@ def test_chapter6_application_m12_and_short_cpk_study():
     at.select_slider[1].set_value(0).run()  # toutes les pièces : plus d'indécis
     assert _metric(at, "Indécis") == "0"
     assert _metric(at, "Capables (prouvé)") == "8"  # comme au chapitre 2 (d1)
+
+
+# --- Chapitre 7 ----------------------------------------------------------------------------
+
+
+def test_fr_p():
+    from ui import fr_p
+
+    assert fr_p(0.0004) == "< 0,001"
+    assert fr_p(0.0123) == "0,012"
+
+
+def test_chapter7_lucky_small_study_and_power():
+    at = run_page(get_chapter(7).path)
+    assert "significatif" in _metric(at, "Décision")
+    assert "on a eu de la chance" in at.warning[0].value  # puissance faible : écart gonflé
+    at.select_slider[0].set_value(100).run()
+    assert int(_metric(at, "Effet de 1,5 µm détecté").split()[0]) > 85
+
+
+def test_chapter7_no_effect_false_alarm_rate():
+    at = run_page(get_chapter(7).path)
+    at.slider[0].set_value(0.0).run()
+    rate = float(_metric(at, "Fausses alertes (effet nul)").split()[0].replace(",", "."))
+    assert rate == pytest.approx(5, abs=1.5)
+    assert any("piège des tests multiples" in i.value for i in at.info)

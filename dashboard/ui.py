@@ -34,6 +34,14 @@ def fr(value: float, decimals: int = 1, sign: bool = False, unit: str = "") -> s
     return text.replace(",", " ").replace(".", ",") + unit
 
 
+def fr_p(p: float) -> str:
+    """p-value écrite à la française, sans faux zéro : 0.0004 -> '< 0,001' ; 0.0123 -> '0,012'.
+
+    Pourquoi : « p = 0,000 » laisse croire à une certitude ; une p-value n'est jamais nulle.
+    """
+    return "< 0,001" if p < 0.001 else fr(p, 3)
+
+
 def page_setup(title: str) -> None:
     """Configure l'onglet du navigateur ; à appeler en PREMIER dans chaque page.
 
