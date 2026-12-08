@@ -359,3 +359,19 @@ def test_chapter7_no_effect_false_alarm_rate():
     rate = float(_metric(at, "Fausses alertes (effet nul)").split()[0].replace(",", "."))
     assert rate == pytest.approx(5, abs=1.5)
     assert any("piège des tests multiples" in i.value for i in at.info)
+
+
+
+def test_chapter7_application_scenarios_3_4_11():
+    at = run_page(get_chapter(7).path)
+    # 3 : fin d'équipe au-dessus des 25 % attendus
+    last = float(_metric(at, "Dans les 2 dernières heures").split()[0].replace(",", "."))
+    assert last > 30
+    # 4 : plus de blessures autour d'une panne qu'autour d'un préventif
+    assert _r(at, "Blessures / 100 pannes") > 2 * _r(at, "Blessures / 100 préventifs")
+    # 11 : plus d'événements sans consignation ; entre pannes, preuve plus faible
+    assert _r(at, "Événements / 100 sans consignation") > _r(
+        at, "Événements / 100 avec consignation")
+    loto = next(m.value for m in at.markdown if m.value.startswith("Sans consignation"))
+    assert "Entre pannes seulement" in loto
+    assert "pas assez de données" in at.warning[-1].value

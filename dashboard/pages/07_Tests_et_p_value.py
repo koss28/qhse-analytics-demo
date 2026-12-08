@@ -3,17 +3,32 @@
 Question : les accidents sont-ils plus fréquents en fin d'équipe, ou est-ce le hasard ?
 Calculs : qhse.metrics (test de Welch / Mann-Whitney, écarts sous H0 par permutation, p-value),
 qhse.simulation (deux groupes de pièces, taux de détection), qhse.plots.
+Données : événements santé-sécurité (heure dans l'équipe), interventions de maintenance
+(fenêtre de réparation, consignation) ; horaires des équipes : config/plant.yaml.
 """
 
+import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_tables
 from qhse import plots
-from qhse.metrics import permutation_differences, permutation_p_value, two_sample_test
+from qhse.config import load_plant_config
+from qhse.metrics import (
+    events_per_intervention,
+    hourly_counts,
+    hours_into_shift,
+    permutation_differences,
+    permutation_p_value,
+    share_vs_chance,
+    two_sample_test,
+)
 from qhse.simulation import simulate_detection_rate, simulate_two_groups
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     fr_p,
@@ -29,6 +44,20 @@ SIGMA = 3.0          # dispersion des pièces (µm)
 N_PERMUTATIONS = 5000
 N_RUNS = 2000        # comparaisons simulées pour le taux de détection
 ALPHAS = [0.01, 0.05, 0.10]
+# Application : choix d'analyse (pas des paramètres du générateur)
+ALPHA = 0.05
+SHIFT_LENGTH, LAST_HOURS = 8, 2   # équipes de 8 h ; « fin d'équipe » = 2 dernières heures
+ATTENTION_KINDS = ["soins", "accident_sans_arret", "presqu_accident"]  # liés à l'inattention
+AFTER_REPAIR_H = 24               # redémarrage et réglages après une réparation
+
+
+@st.cache_data(show_spinner=False)
+def hse_tables() -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Événements HSE, interventions terminées et horaires des équipes."""
+    t = load_tables()
+    maintenance = t["maintenance_events"]
+    done = maintenance[maintenance["status"] == "termine"].reset_index(drop=True)
+    return t["safety_events"], done, load_plant_config()["shifts"]["hours"]
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
 chapter_header(CHAPTER)
@@ -145,7 +174,109 @@ st.markdown(
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : la fin d'équipe et les accidents, les accidents autour des "
-        "réparations, et l'effet de la consignation (LOTO).")
+safety, interventions, shift_hours = hse_tables()
+
+# A. Fin d'équipe : plus d'événements dans les 2 dernières heures ?
+st.markdown("##### Fin d'équipe : plus d'événements quand la fatigue arrive ?")
+st.markdown(
+    "Événements liés à l'inattention (soins, accidents sans arrêt, presqu'accidents), placés "
+    "selon l'heure de l'équipe où ils sont arrivés. Si l'heure n'avait aucun effet, chaque "
+    f"heure en recevrait autant : les {LAST_HOURS} dernières en auraient "
+    f"{fr(100 * LAST_HOURS / SHIFT_LENGTH, 0)} %."
+)
+attention = safety[safety["kind"].isin(ATTENTION_KINDS)]
+hours = hours_into_shift(attention["occurred_at"], attention["shift"], shift_hours)
+per_hour = hourly_counts(hours, SHIFT_LENGTH)
+labels = [f"{h}e h" if h > 1 else "1re h" for h in per_hour.index]
+last_labels = labels[-LAST_HOURS:]
+show_chart(plots.column_chart(labels, per_hour, "événements en 2 ans", highlight=last_labels,
+                              value_format=",.0f"))
+in_last = int(per_hour.iloc[-LAST_HOURS:].sum())
+fatigue = share_vs_chance(in_last, int(per_hour.sum()), LAST_HOURS / SHIFT_LENGTH, seed=42)
+cols = st.columns(3)
+cols[0].metric(f"Dans les {LAST_HOURS} dernières heures", f"{fr(100 * fatigue['share'], 0)} %",
+               help=f"{in_last} événements sur {int(per_hour.sum())}")
+cols[1].metric("Attendu si l'heure ne joue pas", f"{fr(100 * fatigue['expected'], 0)} %")
+cols[2].metric("p-value", fr_p(fatigue["p_value"]))
+st.markdown(
+    f"**{fr(100 * fatigue['share'], 0)} %** des événements tombent dans les "
+    f"{LAST_HOURS} dernières heures au lieu de {fr(100 * fatigue['expected'], 0)} % : "
+    f"le hasard ne fait un écart pareil que {fr(100 * fatigue['p_value'], 1)} % du temps. "
+    + ("La **fin d'équipe** est un vrai moment à risque : pauses, rotation des tâches, "
+       "vigilance renforcée en fin de poste." if fatigue["p_value"] < ALPHA else
+       "Pas de preuve d'un effet de fin d'équipe.")
+)
+
+# B. Après une panne : plus de blessures qu'après un entretien préventif ?
+st.markdown("##### Réparations : plus de blessures autour d'une panne ?")
+st.markdown(
+    f"Pour chaque intervention, on compte les blessures sur le poste **pendant l'intervention "
+    f"et jusqu'à {AFTER_REPAIR_H} h après** (redémarrage, réglages). On compare les "
+    "**pannes** (réparation dans l'urgence) aux **entretiens préventifs** (planifiés)."
+)
+injuries = safety[safety["victim_id"].notna()]
+around = events_per_intervention(interventions, injuries, AFTER_REPAIR_H)
+repair = around[interventions["kind"] == "panne"]
+planned = around[interventions["kind"] == "preventif"]
+repair_test = two_sample_test(planned, repair, "mann_whitney")
+ratio = repair.mean() / planned.mean()
+cols = st.columns(3)
+cols[0].metric("Blessures / 100 pannes", fr(100 * repair.mean(), 1),
+               help=f"{int(repair.sum())} blessures, {len(repair)} pannes")
+cols[1].metric("Blessures / 100 préventifs", fr(100 * planned.mean(), 1),
+               help=f"{int(planned.sum())} blessures, {len(planned)} préventifs")
+cols[2].metric("p-value (Mann-Whitney)", fr_p(repair_test["p_value"]))
+st.markdown(
+    f"Autour d'une panne, **{fr(ratio, 1)} fois plus** de blessures qu'autour d'un "
+    f"préventif (p = {fr_p(repair_test['p_value'])}). Explication probable (à vérifier sur "
+    "le terrain) : la panne se répare dans l'urgence, avec une production à relancer. "
+    "Action possible : un point sécurité avant chaque redémarrage après panne."
+)
+
+# C. Consignation (LOTO) : moins d'événements quand la machine est consignée ?
+st.markdown("##### Consignation : moins d'événements quand la machine est consignée ?")
+st.markdown(
+    "**Consigner** (LOTO, *lock-out tag-out*) : couper et cadenasser les énergies avant "
+    "d'intervenir. On compte les événements HSE sur le poste **pendant** chaque intervention, "
+    "avec et sans consignation."
+)
+during = events_per_intervention(interventions, safety, 0)
+locked = interventions["lockout_done"].astype(bool)
+no_loto, loto = during[~locked], during[locked]
+loto_test = two_sample_test(loto, no_loto, "mann_whitney")
+loto_welch = two_sample_test(loto, no_loto, "welch")
+is_repair = interventions["kind"] == "panne"
+repair_no, repair_yes = during[~locked & is_repair], during[locked & is_repair]
+repair_only = two_sample_test(repair_yes, repair_no, "mann_whitney")
+cols = st.columns(3)
+cols[0].metric("Événements / 100 sans consignation", fr(100 * no_loto.mean(), 1),
+               help=f"{int(no_loto.sum())} événements, {len(no_loto)} interventions")
+cols[1].metric("Événements / 100 avec consignation", fr(100 * loto.mean(), 1),
+               help=f"{int(loto.sum())} événements, {len(loto)} interventions")
+cols[2].metric("p-value (Mann-Whitney)", fr_p(loto_test["p_value"]))
+share_repairs = {k: 100 * is_repair[m].mean() for k, m in (("no", ~locked), ("yes", locked))}
+st.markdown(
+    f"Sans consignation, **{fr(no_loto.mean() / loto.mean(), 1)} fois plus** d'événements "
+    f"(p = {fr_p(loto_test['p_value'])}). Mais attention au facteur commun (chapitre 5) : "
+    f"les interventions sans consignation sont plus souvent des **pannes** "
+    f"({fr(share_repairs['no'], 0)} % contre {fr(share_repairs['yes'], 0)} %), déjà plus "
+    f"risquées. **Entre pannes seulement**, l'écart reste dans le même sens "
+    f"({fr(100 * repair_no.mean(), 1)} contre {fr(100 * repair_yes.mean(), 1)} pour 100, "
+    f"× {fr(repair_no.mean() / repair_yes.mean(), 1)}) mais la preuve est plus faible "
+    f"(p = {fr_p(repair_only['p_value'])}) : il y a moins d'interventions à comparer."
+)
+if (loto_test["p_value"] < ALPHA) != (loto_welch["p_value"] < ALPHA):
+    st.caption(
+        f"Le test de Welch donne ici p = {fr_p(loto_welch['p_value'])} : sur des comptages "
+        "presque tous égaux à 0, la moyenne et l'écart-type décrivent mal les données. "
+        "Mann-Whitney (rangs) ou le mélange des étiquettes (bloc 2) conviennent mieux."
+    )
+data_note()
+common_mistake(
+    f"Conclure « la consignation ne change rien » parce que, entre pannes, p = "
+    f"{fr_p(repair_only['p_value'])} > 5 %. Un test non significatif dit « **pas assez de "
+    "données pour prouver** », pas « pas d'effet » : l'écart va dans le même sens, et la "
+    "consignation reste une obligation réglementaire."
+)
 
 footer(CHAPTER)
