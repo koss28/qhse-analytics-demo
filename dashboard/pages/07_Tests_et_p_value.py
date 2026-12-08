@@ -15,7 +15,9 @@ from loader import load_tables
 from qhse import plots
 from qhse.config import load_plant_config
 from qhse.metrics import (
+    bonferroni_alpha,
     events_per_intervention,
+    family_false_alarm_pct,
     hourly_counts,
     hours_into_shift,
     permutation_differences,
@@ -23,7 +25,11 @@ from qhse.metrics import (
     share_vs_chance,
     two_sample_test,
 )
-from qhse.simulation import simulate_detection_rate, simulate_two_groups
+from qhse.simulation import (
+    simulate_detection_rate,
+    simulate_null_p_values,
+    simulate_two_groups,
+)
 from ui import (
     block_header,
     chapter_header,
@@ -44,6 +50,12 @@ SIGMA = 3.0          # dispersion des pièces (µm)
 N_PERMUTATIONS = 5000
 N_RUNS = 2000        # comparaisons simulées pour le taux de détection
 ALPHAS = [0.01, 0.05, 0.10]
+N_MULTI = 20          # valeurs par groupe dans chaque test sur du bruit
+N_FAMILIES = 2000     # séries de k tests pour « au moins une fausse alerte »
+# Décalage de graine de la section « tests multiples », choisi (essais 1…29) pour qu'au premier
+# affichage, 20 tests sur du bruit donnent une fausse « découverte » (p ≈ 0,008) que
+# Bonferroni écarte, comme dans une série typique ; le bloc 2 garde la graine 42.
+MULTI_SEED_OFFSET = 8
 # Application : choix d'analyse (pas des paramètres du générateur)
 ALPHA = 0.05
 SHIFT_LENGTH, LAST_HOURS = 8, 2   # équipes de 8 h ; « fin d'équipe » = 2 dernières heures
@@ -150,7 +162,50 @@ elif effect == 0:
         f"Il n'y a aucun effet, et pourtant le test crie « significatif » dans "
         f"{fr(false_alarms, 1)} % des essais : c'est α, le prix accepté. Faites 20 tests sur du "
         "bruit, et vous en trouverez un « significatif » : c'est le piège des tests multiples "
-        "(prochaine version de ce chapitre)."
+        "(voir juste en dessous)."
+    )
+
+# D. Le piège des tests multiples
+st.markdown("##### Le piège des tests multiples")
+st.markdown(
+    "On cherche « ce qui cloche » : on compare chaque poste aux autres, chaque jour de la "
+    "semaine, chaque fournisseur… **sans qu'aucun effet n'existe** (ici, du bruit pur, "
+    f"{N_MULTI} valeurs par groupe). Combien de tests sortent « significatifs » ?"
+)
+c1, c2 = st.columns(2)
+k_tests = c1.slider("Nombre de tests faits", 1, 40, 20)
+use_bonferroni = c2.toggle("Correction de Bonferroni (seuil α / k)")
+threshold = bonferroni_alpha(alpha, k_tests) if use_bonferroni else alpha
+p_values = simulate_null_p_values(k_tests, N_MULTI, 1, seed + MULTI_SEED_OFFSET)[0]
+names = [f"test {i}" for i in range(1, k_tests + 1)]
+false_hits = [name for name, p in zip(names, p_values) if p < threshold]
+fig = plots.column_chart(names, p_values, "p-value", highlight=false_hits,
+                         show_values=False, height=240)
+plots.add_center(fig, threshold, f"seuil {fr(100 * threshold, 2)} %", axis="y")
+fig.update_yaxes(type="log")
+show_chart(fig)
+families = simulate_null_p_values(k_tests, N_MULTI, N_FAMILIES, seed + MULTI_SEED_OFFSET)
+any_alarm = 100 * (families < threshold).any(axis=1).mean()
+cols = st.columns(3)
+cols[0].metric("« Significatifs » ici", f"{len(false_hits)} / {k_tests}",
+               help="Tous faux : il n'y a aucun effet")
+cols[1].metric("Au moins une fausse alerte", f"{fr(any_alarm, 0)} % des séries",
+               help=f"Sur {fr(N_FAMILIES, 0)} séries de {k_tests} tests simulées")
+cols[2].metric("Formule 1 − (1 − α)^k" if not use_bonferroni else "Avec Bonferroni : ≤ α",
+               f"{fr(family_false_alarm_pct(alpha, k_tests), 0)} %" if not use_bonferroni
+               else f"{fr(100 * alpha, 0)} %")
+if not use_bonferroni and k_tests >= 10:
+    st.warning(
+        f"Avec {k_tests} tests à {fr(100 * alpha, 0)} %, on trouve **au moins une** "
+        f"« découverte » dans {fr(any_alarm, 0)} % des cas… sur du bruit. Annoncer le seul "
+        "test qui « marche » sans dire combien on en a faits, c'est du *p-hacking*. Activez "
+        "la correction."
+    )
+elif use_bonferroni:
+    st.success(
+        f"Avec le seuil α / k = {fr(100 * threshold, 2)} %, le risque d'au moins une fausse "
+        f"alerte sur les {k_tests} tests revient à ≈ {fr(any_alarm, 0)} %. Le prix : un vrai "
+        "effet doit être plus net pour passer ce seuil."
     )
 simulation_note()
 
@@ -170,6 +225,13 @@ st.markdown(
     "chapitre 6).\n"
     "- **Mann-Whitney** fait la même chose avec les **rangs** au lieu des valeurs : pour des "
     "comptages, des données asymétriques ou avec des points aberrants."
+)
+st.latex(r"P(\text{au moins une fausse alerte}) = 1 - (1 - \alpha)^k"
+         r"\qquad\qquad \text{Bonferroni : } p < \frac{\alpha}{k}")
+st.markdown(
+    "Avec k tests, les risques de fausse alerte s'additionnent. **Bonferroni** exige de chaque "
+    "test p < α / k : simple et prudent. Mieux encore : décider **avant** de regarder quels "
+    "tests on fera, et les annoncer tous."
 )
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
@@ -271,6 +333,15 @@ if (loto_test["p_value"] < ALPHA) != (loto_welch["p_value"] < ALPHA):
         "presque tous égaux à 0, la moyenne et l'écart-type décrivent mal les données. "
         "Mann-Whitney (rangs) ou le mélange des étiquettes (bloc 2) conviennent mieux."
     )
+chapter_tests = {"fin d'équipe": fatigue["p_value"], "pannes": repair_test["p_value"],
+                 "consignation": loto_test["p_value"]}
+chapter_threshold = bonferroni_alpha(ALPHA, len(chapter_tests))
+kept = [name for name, p in chapter_tests.items() if p < chapter_threshold]
+st.caption(
+    f"Tests multiples : on a fait {len(chapter_tests)} tests sur ces données. Avec Bonferroni "
+    f"(seuil {fr(100 * chapter_threshold, 2)} %), restent significatifs : "
+    f"{', '.join(kept) if kept else 'aucun'}."
+)
 data_note()
 common_mistake(
     f"Conclure « la consignation ne change rien » parce que, entre pannes, p = "

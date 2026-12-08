@@ -375,3 +375,18 @@ def test_chapter7_application_scenarios_3_4_11():
     loto = next(m.value for m in at.markdown if m.value.startswith("Sans consignation"))
     assert "Entre pannes seulement" in loto
     assert "pas assez de données" in at.warning[-1].value
+
+
+def test_chapter7_multiple_tests_and_bonferroni():
+    at = run_page(get_chapter(7).path)
+    # 20 tests sur du bruit : une fausse découverte, risque de la famille ≈ 64 %
+    assert _metric(at, "« Significatifs » ici") == "1 / 20"
+    assert _metric(at, "Formule 1 − (1 − α)^k") == "64 %"
+    assert any("p-hacking" in w.value for w in at.warning)
+    at.toggle[-1].set_value(True).run()
+    assert _metric(at, "« Significatifs » ici") == "0 / 20"
+    simulated = float(_metric(at, "Au moins une fausse alerte").split()[0])
+    assert simulated <= 7
+    # les 3 tests de l'application survivent à Bonferroni
+    caption = next(c.value for c in at.caption if c.value.startswith("Tests multiples"))
+    assert "fin d'équipe, pannes, consignation" in caption
