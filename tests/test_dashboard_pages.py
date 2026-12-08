@@ -283,3 +283,17 @@ def test_chapter5_hidden_factor():
     assert abs(_r(at, "r à cadence égale")) < 0.15
     at.slider[2].set_value(0.0).run()  # pas de facteur caché : pas de lien du tout
     assert abs(_r(at, "r rebut × blessures")) < 0.2
+
+
+
+def test_chapter5_application():
+    at = run_page(get_chapter(5).path)
+    # M12 fait toute la corrélation entre machines (scénario 2)
+    assert _r(at, "r, 12 machines") > 0.8
+    assert _r(at, "r, machines sans M12") < 0.5
+    texts = " ".join(m.value for m in at.markdown)
+    assert "Avant une **casse de broche**" in texts  # scénario 1 : rebut avant la casse
+    # leurre (scénario 9) : pas de lien jour de la semaine × blessures
+    weekday = next(m.value for m in at.markdown if m.value.startswith("Le vendredi"))
+    r = float(weekday.split("r = ")[1].split("**")[0].replace(",", "."))
+    assert abs(r) < 0.3 and "lien faible ou absent" in weekday

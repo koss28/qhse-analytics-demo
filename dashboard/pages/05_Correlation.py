@@ -3,6 +3,7 @@
 Question : le rebut monte-t-il vraiment avant une panne ?
 Calculs : qhse.metrics (r de Pearson, r de Spearman, corrélation à facteur égal),
 qhse.simulation (paires corrélées, points aberrants, facteur caché), qhse.plots (nuage).
+Données : rebut par jour autour des pannes, pannes et rebut par poste, blessures par jour.
 """
 
 import numpy as np
@@ -10,12 +11,23 @@ import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_tables
 from qhse import plots
-from qhse.metrics import correlation, linear_residuals, partial_correlation
+from qhse.metrics import (
+    correlation,
+    daily_scrap,
+    event_study,
+    linear_residuals,
+    partial_correlation,
+    scrap_rate_pct,
+    weekday_profile,
+)
 from qhse.simulation import add_outliers, simulate_confounded, simulate_correlated
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     page_setup,
@@ -27,6 +39,44 @@ from ui import (
 
 CHAPTER = get_chapter(5)
 N_CONFOUNDED = 200  # équipes simulées pour l'exemple du facteur caché
+BEFORE, AFTER = 10, 5  # jours ouvrés regardés avant / après une panne
+PEAK_WINDOW = 8        # jours avant la casse résumés dans le texte
+OLD_MACHINE = "M12"
+
+
+@st.cache_data(show_spinner="Rebut autour des pannes…")
+def scrap_around_breakdowns() -> dict[str, pd.DataFrame]:
+    """Étude d'événement : casses de broche (registre) et autres pannes."""
+    t = load_tables()
+    daily = daily_scrap(t["shift_reports"], t["defect_counts"])
+    events = t["maintenance_events"]
+    pannes = events[events["kind"] == "panne"].assign(
+        date=lambda e: e["start_at"].dt.tz_localize(None).dt.normalize())
+    spindle = pannes["parts_replaced"] == "broche"
+    return {"spindle": event_study(daily, pannes[spindle], BEFORE, AFTER),
+            "other": event_study(daily, pannes[~spindle], BEFORE, AFTER)}
+
+
+@st.cache_data(show_spinner=False)
+def posts_pannes_scrap() -> pd.DataFrame:
+    """Par poste qui fabrique : pannes en 2 ans, taux de rebut, type et année de mise en service."""
+    t = load_tables()
+    scrap = scrap_rate_pct(t["shift_reports"], t["defect_counts"])
+    events = t["maintenance_events"]
+    pannes = events[events["kind"] == "panne"].groupby("workstation_id").size()
+    info = t["workstations"].set_index("workstation_id")[["ws_type", "commissioning_year"]]
+    return pd.DataFrame({"scrap_pct": scrap,
+                         "pannes": pannes.reindex(scrap.index, fill_value=0)}).join(info)
+
+
+@st.cache_data(show_spinner=False)
+def injuries_by_weekday() -> tuple[pd.DataFrame, float]:
+    """Blessures (événement avec une victime) par jour ouvré, selon le jour de la semaine."""
+    t = load_tables()
+    safety = t["safety_events"]
+    return weekday_profile(safety.loc[safety["victim_id"].notna(), "occurred_at"],
+                           t["shift_reports"]["date"])
+
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
 chapter_header(CHAPTER)
@@ -148,7 +198,87 @@ st.markdown(
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : le rebut des jours qui précèdent une panne, la machine M12, "
-        "et un piège à éviter (le jour de la semaine et les accidents).")
+tables = load_tables()
+
+# A. Le rebut monte-t-il avant une panne ? (étude d'événement)
+st.markdown("##### Le rebut monte-t-il avant une panne ?")
+st.markdown(
+    f"On aligne toutes les pannes sur le même jour 0 et on regarde le rebut du poste les "
+    f"{BEFORE} jours ouvrés d'avant et les {AFTER} d'après, comparé à son rebut habituel "
+    "(1 = habituel). Deux groupes : les **casses de broche** (registre de maintenance) et "
+    "**toutes les autres pannes** (fuites, courroies, capteurs…)."
+)
+study = scrap_around_breakdowns()
+spindle, other = study["spindle"], study["other"]
+fig = plots.line_chart(spindle["k"], {
+    f"casses de broche ({int(spindle['events'].max())})": spindle["ratio"],
+    f"autres pannes ({int(other['events'].max())})": other["ratio"],
+}, "jours ouvrés avant (−) / après (+) la panne", "rebut / rebut habituel", markers=True)
+plots.add_center(fig, 1.0, "habituel", axis="y")
+plots.add_center(fig, 0, "panne")
+show_chart(fig)
+before = spindle[spindle["k"].between(-PEAK_WINDOW, -1)]["ratio"]
+st.markdown(
+    f"Avant une **casse de broche**, le rebut est **{fr(before.min(), 1)} à "
+    f"{fr(before.max(), 1)} fois** l'habituel pendant les {PEAK_WINDOW} jours qui précèdent ; "
+    f"avant les **autres pannes**, il reste à {fr(other['ratio'].min(), 2)}–"
+    f"{fr(other['ratio'].max(), 2)} : aucun signe. Le régleur a raison… pour une seule panne : "
+    "celle qui vient de l'**usure de l'outil** (chapitre 4). Et l'ordre dans le temps (le rebut "
+    "monte **avant**) exclut la « cause à l'envers »."
+)
+
+# B. Plus de pannes, plus de rebut ? Le poids d'une seule machine
+st.markdown("##### Plus de pannes, plus de rebut ? Le poids d'une seule machine")
+posts = posts_pannes_scrap()
+machines = posts[posts["ws_type"] == "machine"]
+fig = plots.scatter(posts["pannes"], posts["scrap_pct"], "pannes en 2 ans", "rebut (%)",
+                    highlight=posts.index == OLD_MACHINE, highlight_name=OLD_MACHINE)
+show_chart(fig)
+without = machines.drop(OLD_MACHINE)
+r_all = correlation(posts["pannes"], posts["scrap_pct"])
+r_machines = correlation(machines["pannes"], machines["scrap_pct"])
+r_machines_s = correlation(machines["pannes"], machines["scrap_pct"], "spearman")
+r_without = correlation(without["pannes"], without["scrap_pct"])
+cols = st.columns(3)
+cols[0].metric(f"r, {len(posts)} postes", fr(r_all, 2))
+cols[1].metric(f"r, {len(machines)} machines", fr(r_machines, 2),
+               help=f"Spearman (rangs) : {fr(r_machines_s, 2)}")
+cols[2].metric(f"r, machines sans {OLD_MACHINE}", fr(r_without, 2))
+old = posts.loc[OLD_MACHINE]
+st.markdown(
+    f"Sur les {len(posts)} postes, r = {fr(r_all, 2)} : mais on mélange des machines de "
+    "décolletage et des postes de finition, qui diffèrent sur les deux axes à la fois — le "
+    f"**type de poste** est un facteur commun. Entre machines seulement, r = "
+    f"{fr(r_machines, 2)}… et **{fr(r_without, 2)} sans {OLD_MACHINE}** (Spearman : "
+    f"{fr(r_machines_s, 2)}). Le lien « fort » tient à un seul point : **{OLD_MACHINE}**, "
+    f"machine de {int(old['commissioning_year'])}, avec {int(old['pannes'])} pannes et "
+    f"{fr(old['scrap_pct'], 2)} % de rebut, à la fois la plus fragile et la moins précise. "
+    "Plutôt que « les pannes causent le rebut », l'explication la plus simple est un facteur "
+    "commun aux deux : **l'âge de la machine** (la plus ancienne de l'atelier). Action : un "
+    "plan pour M12, pas une règle générale."
+)
+
+# C. Le piège : le jour de la semaine
+st.markdown("##### Un piège : le jour de la semaine et les blessures")
+profile, r_weekday = injuries_by_weekday()
+show_chart(plots.column_chart(profile["day"], profile["per_day"], "blessures par jour ouvré",
+                              highlight=["vendredi"]))
+friday, monday = profile.iloc[4], profile.iloc[0]
+st.markdown(
+    f"Le vendredi a l'air pire : {fr(friday['per_day'], 2)} blessure par jour contre "
+    f"{fr(monday['per_day'], 2)} le lundi. Mais ce sont **{int(friday['events'])} blessures "
+    f"contre {int(monday['events'])}** en deux ans, et la corrélation entre le jour et le "
+    f"nombre de blessures vaut **r = {fr(r_weekday, 2)}** : lien faible ou absent. Avec si peu "
+    "d'événements, le hasard peut suffire à faire un écart de cette taille ; le chapitre 7 "
+    "(tests) "
+    "dira s'il le dépasse. Lancer une campagne « vendredi sécurité » sur ce graphique serait "
+    "réagir à du bruit."
+)
+data_note()
+common_mistake(
+    f"Calculer r sur des postes de types différents, ou laisser un seul point ({OLD_MACHINE}) "
+    "faire toute la corrélation, puis conclure « A cause B ». Toujours : regarder le nuage, "
+    "comparer ce qui est comparable (même type de poste), et chercher le facteur commun."
+)
 
 footer(CHAPTER)
