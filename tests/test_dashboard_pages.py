@@ -258,3 +258,28 @@ def test_chapter4_application_m07_announces_spindle_breaks():
     assert "1 casse(s) sur 3" in at.warning[-1].value  # la tolérance voit trop tard
     at.toggle[1].set_value(True).run()  # règles des séries sur les données
     assert int(_metric(at, "Autres alertes en 2 ans")) > plain_others
+
+
+# --- Chapitre 5 ----------------------------------------------------------------------------
+
+
+def _r(at, label):
+    return float(_metric(at, label).replace(",", "."))
+
+
+def test_chapter5_one_outlier_breaks_pearson():
+    at = run_page(get_chapter(5).path)
+    clean = _r(at, "r de Pearson")
+    assert clean == pytest.approx(0.6, abs=0.15)
+    at.slider[1].set_value(1).run()  # un point aberrant en bas à droite
+    assert _r(at, "r de Pearson") < clean - 0.3
+    assert _r(at, "r de Spearman (rangs)") > _r(at, "r de Pearson")
+    assert "1 point(s)" in at.warning[0].value
+
+
+def test_chapter5_hidden_factor():
+    at = run_page(get_chapter(5).path)
+    assert _r(at, "r rebut × blessures") > 0.4
+    assert abs(_r(at, "r à cadence égale")) < 0.15
+    at.slider[2].set_value(0.0).run()  # pas de facteur caché : pas de lien du tout
+    assert abs(_r(at, "r rebut × blessures")) < 0.2
