@@ -549,3 +549,93 @@ def permutation_differences(a: Sequence[float], b: Sequence[float], draws: int =
 def permutation_p_value(observed: float, null_diffs: np.ndarray) -> float:
     """Part des écarts « hasard seul » au moins aussi grands que l'écart observé (bilatéral)."""
     return float(np.mean(np.abs(null_diffs) >= abs(observed)))
+
+
+# --- Santé-sécurité : heure dans l'équipe, événements pendant une intervention ---------------
+
+
+def hours_into_shift(times: pd.Series, shifts: pd.Series,
+                     shift_hours: dict[str, dict[str, str]]) -> pd.Series:
+    """Heures écoulées depuis le début de l'équipe au moment de chaque événement.
+
+    Règles : l'heure de début vient de la configuration (plant.yaml, shifts.hours, ex.
+    matin 05:00) ; heure locale de Paris ; un événement après la fin de l'équipe donne une
+    valeur > durée de l'équipe (dépassement), à traiter par l'appelant.
+
+    Entrée : date-heure des événements, équipe de chaque événement, {équipe: {"start": "HH:MM"}}.
+    Sortie : Series (même index), en heures décimales (2,5 = 2 h 30 après le début).
+    Exemple : événement à 11:30 en équipe du matin (05:00) -> 6,5
+    """
+    start = shifts.map(lambda s: int(shift_hours[s]["start"][:2])
+                       + int(shift_hours[s]["start"][3:]) / 60)
+    clock = times.dt.hour + times.dt.minute / 60
+    return (clock - start).rename("hours_into_shift")
+
+
+def hourly_counts(hours: pd.Series, shift_length: int = 8) -> pd.Series:
+    """Nombre d'événements dans chaque heure de l'équipe (1re heure … dernière heure).
+
+    Règles : heure 1 = de 0 à 1 h après le début ; événements hors de l'équipe ignorés.
+    Sortie : Series indexée de 1 à shift_length.
+    """
+    inside = hours[(hours >= 0) & (hours < shift_length)]
+    hour = np.floor(inside).astype(int) + 1
+    return hour.value_counts().reindex(range(1, shift_length + 1), fill_value=0).sort_index()
+
+
+def share_vs_chance(count: int, total: int, expected_share: float, draws: int = 20_000,
+                    seed: int = 42) -> dict[str, float]:
+    """Une part observée (ex. événements dans les 2 dernières heures) dépasse-t-elle le hasard ?
+
+    Idée (comme les mélanges du bloc 2) : si le moment n'avait aucune importance, chaque
+    événement tomberait dans la « zone » avec la probabilité expected_share (2 h sur 8 =
+    25 %). On simule des milliers de fois `total` événements placés au hasard et on compte
+    combien de fois l'écart à l'attendu est au moins aussi grand qu'observé (bilatéral).
+    (C'est le test binomial, vu par simulation ; chapitre 8.)
+
+    Entrée : nombre dans la zone, nombre total, part attendue (0–1), tirages, graine.
+    Sortie : {"share", "expected", "p_value"} (parts en 0–1).
+    Exemple : share_vs_chance(54, 147, 0.25) -> part 0,37 ; p ≈ 0,002
+    """
+    if total <= 0:
+        raise ValueError("total doit être > 0")
+    rng = np.random.default_rng(seed)
+    simulated = rng.binomial(total, expected_share, draws)
+    expected_count = total * expected_share
+    p = np.mean(np.abs(simulated - expected_count) >= abs(count - expected_count))
+    return {"share": count / total, "expected": expected_share, "p_value": float(p)}
+
+
+def events_per_intervention(interventions: pd.DataFrame, events: pd.DataFrame,
+                            after_hours: float = 0.0) -> pd.Series:
+    """Nombre d'événements sur le poste pendant chaque intervention (et `after_hours` après).
+
+    Règles : même poste (workstation_id) ; fenêtre [start_at, end_at + after_hours],
+    bornes incluses ; un événement peut compter pour deux interventions qui se chevauchent.
+
+    Entrée : interventions (workstation_id, start_at, end_at), événements (workstation_id,
+             occurred_at), heures ajoutées après la fin.
+    Sortie : Series indexée comme interventions : nombre d'événements (0, 1, 2…).
+    Exemple : events_per_intervention(pannes, blessures, 24) -> surtout des 0, quelques 1.
+    """
+    after = pd.Timedelta(hours=after_hours)
+    counts = pd.Series(0, index=interventions.index, name="events")
+    events_by_post = dict(tuple(events.groupby("workstation_id")))
+    for post, group in interventions.groupby("workstation_id"):
+        if post not in events_by_post:
+            continue
+        # A. dates des événements du poste, triées (recherche par dichotomie)
+        times = np.sort(_utc_ns(events_by_post[post]["occurred_at"]))
+        # B. nombre de dates dans [début, fin + after] = position de fin − position de début
+        first = np.searchsorted(times, _utc_ns(group["start_at"]), side="left")
+        last = np.searchsorted(times, _utc_ns(group["end_at"] + after), side="right")
+        counts.loc[group.index] = last - first
+    return counts
+
+
+def _utc_ns(times: pd.Series) -> np.ndarray:
+    """Dates en instants UTC (datetime64[ns]) : comparables quel que soit le fuseau d'origine."""
+    if times.dt.tz is not None:
+        times = times.dt.tz_convert("UTC").dt.tz_localize(None)
+    return times.to_numpy().astype("datetime64[ns]")
+

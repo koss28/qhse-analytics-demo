@@ -13,8 +13,11 @@ from qhse.metrics import (
     critical_value,
     daily_scrap,
     event_study,
+    events_per_intervention,
     expected_out_of_tolerance_pct,
     group_dispersion,
+    hourly_counts,
+    hours_into_shift,
     linear_residuals,
     mean_ci,
     mean_ci_table,
@@ -25,6 +28,7 @@ from qhse.metrics import (
     proportion_ci,
     scrap_ci_by_post,
     scrap_rate_pct,
+    share_vs_chance,
     skewness,
     summary_stats,
     t_vs_normal_density,
@@ -339,3 +343,49 @@ def test_permutation_p_value_matches_welch():
     p_perm = permutation_p_value(b.mean() - a.mean(), null)
     assert p_perm == pytest.approx(two_sample_test(a, b)["p_value"], abs=0.02)
     assert permutation_p_value(0.0, null) == 1.0
+
+
+# --- Santé-sécurité : heure dans l'équipe, événements pendant une intervention -------------------
+
+SHIFT_HOURS = {"matin": {"start": "05:00"}, "apres_midi": {"start": "13:00"}}
+
+
+def _paris(*stamps):
+    return pd.Series(pd.to_datetime(list(stamps)).tz_localize("Europe/Paris"))
+
+
+def test_hours_into_shift_and_hourly_counts():
+    times = _paris("2024-03-04 11:30", "2024-03-04 13:10", "2024-03-04 20:59",
+                   "2024-03-04 21:30")
+    hours = hours_into_shift(times, pd.Series(["matin", "apres_midi", "apres_midi",
+                                               "apres_midi"]), SHIFT_HOURS)
+    assert list(hours.round(2)) == [6.5, 0.17, 7.98, 8.5]
+    counts = hourly_counts(hours)
+    assert list(counts.index) == list(range(1, 9))
+    assert counts[7] == 1 and counts[1] == 1 and counts[8] == 1
+    assert counts.sum() == 3  # 21:30 : après la fin de l'équipe, ignoré
+
+
+def test_share_vs_chance():
+    res = share_vs_chance(54, 144, 0.25)
+    assert res["share"] == pytest.approx(0.375) and res["expected"] == 0.25
+    assert res["p_value"] < 0.01
+    assert share_vs_chance(36, 144, 0.25)["p_value"] > 0.9  # pile l'attendu
+    with pytest.raises(ValueError):
+        share_vs_chance(0, 0, 0.25)
+
+
+def test_events_per_intervention_window():
+    interventions = pd.DataFrame({
+        "workstation_id": ["M01", "M01", "M02"],
+        "start_at": _paris("2024-03-04 08:00", "2024-03-10 08:00", "2024-03-04 08:00"),
+        "end_at": _paris("2024-03-04 10:00", "2024-03-10 09:00", "2024-03-04 10:00"),
+    })
+    events = pd.DataFrame({
+        "workstation_id": ["M01", "M01", "M01", "M03"],
+        "occurred_at": _paris("2024-03-04 09:00", "2024-03-05 09:00", "2024-03-06 12:00",
+                              "2024-03-04 09:00"),
+    })
+    assert list(events_per_intervention(interventions, events)) == [1, 0, 0]
+    # + 24 h : l'événement du lendemain 09:00 compte, celui du 6 non
+    assert list(events_per_intervention(interventions, events, 24)) == [2, 0, 0]
