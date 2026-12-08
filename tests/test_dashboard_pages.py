@@ -209,3 +209,23 @@ def test_chapter3_application_block():
     at.selectbox[0].set_value("M07").run()
     assert not at.exception
     assert _number(_metric(at, "Rapport observé / attendu")) > 1.2
+
+
+# --- Chapitre 4 ----------------------------------------------------------------------------
+
+
+def test_chapter4_default_shift_signals_on_xbar_only():
+    at = run_page(get_chapter(4).path)
+    assert _metric(at, "Points hors limites, carte R") == "0"
+    assert int(_metric(at, "Points hors limites, carte X̄")) > 0
+    assert _metric(at, "Fausses alertes avant") == "0"
+    assert "la moyenne a bougé" in at.warning[0].value
+
+
+def test_chapter4_no_change_then_dispersion():
+    at = run_page(get_chapter(4).path)
+    at.slider[0].set_value(0.0).run()
+    assert "on ne touche à rien" in at.success[0].value
+    at.slider[1].set_value(2.0).run()
+    assert int(_metric(at, "Points hors limites, carte R")) > 0
+    assert "dispersion a augmenté" in at.error[0].value
