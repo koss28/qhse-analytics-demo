@@ -239,3 +239,42 @@ def simulate_confounded(n: int, strength: float, seed: int = 42) -> dict[str, np
     return {"cadence": cadence,
             "scrap": strength * cadence + noise * rng.standard_normal(n),
             "injuries": strength * cadence + noise * rng.standard_normal(n)}
+
+
+# --- Chapitre 7 : tests -----------------------------------------------------------------------
+
+
+def simulate_two_groups(n: int, effect: float, sigma: float = 1.0, mean: float = 0.0,
+                        seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """Deux groupes de n pièces : A autour de `mean`, B décalé de `effect` (même σ).
+
+    Exemple : diamètre avant (A) et après (B) un changement de fournisseur, effect en µm.
+    Entrée : n ≥ 2 par groupe, effet (vrai décalage de B), σ ≥ 0, moyenne de A, graine.
+    Sortie : (a, b).
+    """
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    if sigma < 0:
+        raise ValueError("sigma doit être ≥ 0")
+    rng = np.random.default_rng(seed)
+    return rng.normal(mean, sigma, n), rng.normal(mean + effect, sigma, n)
+
+
+def simulate_detection_rate(n: int, effect: float, sigma: float = 1.0, alpha: float = 0.05,
+                            runs: int = 2000, seed: int = 42) -> float:
+    """Sur `runs` comparaisons A/B simulées, part (%) où le test de Welch trouve p < α.
+
+    Lecture : si effect = 0, c'est le taux de FAUSSES alertes (≈ α) ; sinon, c'est la
+    PUISSANCE du test (sa chance de voir un vrai effet), qui grandit avec n et l'effet.
+    Entrée : n par groupe, vrai effet, σ, α, nombre d'essais, graine.
+    Sortie : pourcentage d'essais « significatifs ».
+    """
+    from scipy.stats import ttest_ind
+
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    rng = np.random.default_rng(seed)
+    a = rng.normal(0.0, sigma, (runs, n))
+    b = rng.normal(effect, sigma, (runs, n))
+    p = ttest_ind(a, b, axis=1, equal_var=False).pvalue
+    return float(100 * np.mean(p < alpha))

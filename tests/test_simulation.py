@@ -11,10 +11,12 @@ from qhse.simulation import (
     simulate_confounded,
     simulate_correlated,
     simulate_defectives,
+    simulate_detection_rate,
     simulate_normal,
     simulate_process_change,
     simulate_shape,
     simulate_subgroups,
+    simulate_two_groups,
 )
 
 
@@ -166,3 +168,23 @@ def test_simulate_confounded():
         simulate_confounded(10, 1.2)
     with pytest.raises(ValueError):
         simulate_confounded(1, 0.5)
+
+
+
+# --- Chapitre 7 : tests -------------------------------------------------------------------------
+
+
+def test_simulate_two_groups():
+    a, b = simulate_two_groups(50_000, 1.5, 3.0)
+    assert b.mean() - a.mean() == pytest.approx(1.5, abs=0.06)
+    assert a.std() == pytest.approx(3.0, rel=0.02)
+    with pytest.raises(ValueError):
+        simulate_two_groups(1, 0.0)
+
+
+def test_simulate_detection_rate_false_alarms_and_power():
+    assert simulate_detection_rate(10, 0.0, 3.0, 0.05) == pytest.approx(5, abs=1.5)  # ≈ α
+    assert simulate_detection_rate(10, 0.0, 3.0, 0.01) < 2.5
+    weak = simulate_detection_rate(10, 1.5, 3.0)
+    strong = simulate_detection_rate(100, 1.5, 3.0)
+    assert weak < 30 < 90 < strong  # plus de pièces, plus de puissance

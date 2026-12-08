@@ -20,12 +20,15 @@ from qhse.metrics import (
     mean_ci_table,
     out_of_tolerance_pct,
     partial_correlation,
+    permutation_differences,
+    permutation_p_value,
     proportion_ci,
     scrap_ci_by_post,
     scrap_rate_pct,
     skewness,
     summary_stats,
     t_vs_normal_density,
+    two_sample_test,
     weekday_profile,
 )
 
@@ -301,3 +304,38 @@ def test_scrap_ci_by_post():
     assert list(table.index) == ["M01", "M12"]
     assert table.loc["M01", "pct"] == pytest.approx(1.0)
     assert table.loc["M12", "low_pct"] < 2.0 < table.loc["M12", "high_pct"]
+
+
+# --- Tests et p-value (chapitre 7) -------------------------------------------------------------
+
+
+def test_two_sample_test_welch_and_mann_whitney():
+    from scipy.stats import ttest_ind
+
+    a, b = [1, 2, 3, 4], [3, 4, 5, 6]
+    res = two_sample_test(a, b)
+    assert res["diff"] == 2.0 and res["n_a"] == 4
+    assert res["p_value"] == pytest.approx(ttest_ind(a, b, equal_var=False).pvalue)
+    mw = two_sample_test(a, b, "mann_whitney")
+    assert 0 < mw["p_value"] < 1
+    assert math.isnan(two_sample_test([1.0], [2.0, 3.0])["p_value"])
+    with pytest.raises(ValueError):
+        two_sample_test(a, b, "chi2")
+
+
+def test_mann_whitney_resists_an_outlier():
+    a = [10, 11, 12, 13, 14, 15, 16, 17]
+    b = [x + 4 for x in a]
+    b_outlier = [*b[:-1], 400.0]  # un point aberrant gonfle la dispersion de B
+    assert two_sample_test(a, b_outlier, "mann_whitney")["p_value"] < 0.05
+    assert two_sample_test(a, b_outlier)["p_value"] > 0.05  # Welch ne voit plus l'écart
+
+
+def test_permutation_p_value_matches_welch():
+    rng = np.random.default_rng(42)
+    a, b = rng.normal(0, 3, 30), rng.normal(2, 3, 30)
+    null = permutation_differences(a, b, 5000)
+    assert abs(null.mean()) < 0.1  # sous H0, les écarts sont centrés sur 0
+    p_perm = permutation_p_value(b.mean() - a.mean(), null)
+    assert p_perm == pytest.approx(two_sample_test(a, b)["p_value"], abs=0.02)
+    assert permutation_p_value(0.0, null) == 1.0

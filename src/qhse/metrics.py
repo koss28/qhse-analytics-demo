@@ -478,3 +478,74 @@ def scrap_ci_by_post(daily: pd.DataFrame, level: float = 0.95) -> pd.DataFrame:
     rows = {post: proportion_ci(r.scrap, r.produced, level) for post, r in totals.iterrows()}
     ci = pd.DataFrame(rows).T
     return totals.assign(pct=100 * ci["p"], low_pct=100 * ci["low"], high_pct=100 * ci["high"])
+
+
+# --- Tests de comparaison et p-value (chapitre 7) ---------------------------------------------
+
+TEST_METHODS = ("welch", "mann_whitney")
+
+
+def two_sample_test(a: Sequence[float], b: Sequence[float],
+                    method: str = "welch") -> dict[str, float]:
+    """Les groupes A et B diffèrent-ils, ou l'écart observé est-il du hasard ?
+
+    Hypothèse nulle H0 : « aucune différence entre A et B ». La p-value est la probabilité
+    d'observer un écart au moins aussi grand QUE CELUI-CI si H0 était vraie. Petite p-value
+    (< α, souvent 5 %) : le hasard explique mal l'écart -> on rejette H0.
+
+    Méthodes :
+      - "welch"        : test t de Welch, compare les MOYENNES ; n'exige pas la même
+                         dispersion dans les deux groupes (version à préférer au t classique) ;
+      - "mann_whitney" : compare les RANGS (qui est plus grand que qui) ; pour des données
+                         asymétriques, des comptages, ou avec des points aberrants.
+
+    Règles : NaN ignorés ; moins de 2 valeurs dans un groupe -> p NaN. Test bilatéral
+    (A > B ou A < B).
+    Entrée : valeurs des groupes A et B, méthode.
+    Sortie : {"n_a", "n_b", "mean_a", "mean_b", "diff" (= moyenne B − moyenne A), "p_value"}.
+    Exemple : two_sample_test([1, 2, 3, 4], [3, 4, 5, 6]) -> diff 2,0 ; p ≈ 0,07
+    """
+    from scipy.stats import mannwhitneyu, ttest_ind
+
+    if method not in TEST_METHODS:
+        raise ValueError(f"méthode inconnue : {method!r} ({', '.join(TEST_METHODS)})")
+    x = np.asarray(a, dtype=float)
+    y = np.asarray(b, dtype=float)
+    x, y = x[~np.isnan(x)], y[~np.isnan(y)]
+    result = {"n_a": len(x), "n_b": len(y),
+              "mean_a": float(x.mean()) if len(x) else float("nan"),
+              "mean_b": float(y.mean()) if len(y) else float("nan")}
+    result["diff"] = result["mean_b"] - result["mean_a"]
+    if len(x) < 2 or len(y) < 2:
+        return {**result, "p_value": float("nan")}
+    if method == "welch":
+        p = ttest_ind(x, y, equal_var=False).pvalue
+    else:
+        p = mannwhitneyu(x, y, alternative="two-sided").pvalue
+    return {**result, "p_value": float(p)}
+
+
+def permutation_differences(a: Sequence[float], b: Sequence[float], draws: int = 5000,
+                            seed: int = 42) -> np.ndarray:
+    """Écarts de moyennes que donnerait le HASARD SEUL : on mélange les étiquettes A et B.
+
+    Idée (la p-value « sur les doigts ») : si A et B ne diffèrent pas (H0), l'étiquette
+    « A » ou « B » d'une pièce n'a aucune importance. On mélange donc toutes les pièces, on
+    les redistribue au hasard en deux groupes de mêmes tailles, et on note l'écart de
+    moyennes ; répété des milliers de fois, cela montre les écarts « normaux » sans effet.
+    p-value ≈ part de ces écarts au moins aussi grands (en valeur absolue) que l'écart observé.
+
+    Entrée : groupes A et B (sans NaN), nombre de mélanges, graine.
+    Sortie : tableau de `draws` écarts (moyenne B − moyenne A) sous H0.
+    """
+    x, y = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    pooled = np.concatenate([x, y])
+    rng = np.random.default_rng(seed)
+    # A. une permutation par ligne ; B. écart entre les n_b derniers et les n_a premiers
+    order = rng.permuted(np.tile(pooled, (draws, 1)), axis=1)
+    return order[:, len(x):].mean(axis=1) - order[:, :len(x)].mean(axis=1)
+
+
+def permutation_p_value(observed: float, null_diffs: np.ndarray) -> float:
+    """Part des écarts « hasard seul » au moins aussi grands que l'écart observé (bilatéral)."""
+    return float(np.mean(np.abs(null_diffs) >= abs(observed)))
