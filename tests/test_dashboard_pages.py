@@ -440,3 +440,21 @@ def test_chapter9_real_rise_and_rate_test():
     assert any("**démontré**" in m.value for m in at.markdown)
     at.slider[1].set_value(2.0).run()  # hausse modeste : un an ne suffit pas
     assert any("pourtant passé de 1,5 à 2,0" in w.value for w in at.warning)
+
+
+def test_chapter9_application_workshop_kpis():
+    at = run_page(get_chapter(9).path)
+    # les mois « à 3 accidents » : ce que le hasard produit, sans grappe
+    assert 0.8 < float(_metric(at, "Variance / moyenne").replace(",", ".")) < 1.5
+    texts = " ".join(m.value for m in at.markdown)
+    assert "**malchance**" in texts
+    # TF avec sa fourchette ; l'écart entre les deux années n'est pas démontré
+    assert "fourchette à 95 %" in _metric_help(at, "TF (accidents avec arrêt / 10⁶ h)")
+    assert "**rien de démontré**" in texts
+    # 2 : M12 tombe deux fois plus souvent en panne
+    assert "M12 : **" in texts and "pannes × 1,9" in texts
+    assert "zéro blessure" in at.warning[-1].value
+
+
+def _metric_help(at, label):
+    return next(m.help for m in at.metric if m.label == label)
