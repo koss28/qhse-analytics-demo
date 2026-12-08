@@ -424,3 +424,19 @@ def test_chapter8_application_scenarios_5_7_10_12():
     # 10 : χ² sur 9 groupes, 8 degrés de liberté
     assert "pour 8 degrés de liberté" in texts
     assert "p-value minuscule" in at.warning[-1].value
+
+
+def test_chapter9_three_accidents_is_bad_luck():
+    at = run_page(get_chapter(9).path)
+    assert _metric(at, "Un mois à 3 accidents ou plus") == "19 %"
+    assert _metric(at, "Seuil d'alerte") == "6 accidents"
+    assert any("n'a **jamais** changé" in i.value for i in at.info)
+    assert any("entre **0,6 et 8,8**" in m.value for m in at.markdown)
+
+
+def test_chapter9_real_rise_and_rate_test():
+    at = run_page(get_chapter(9).path)
+    at.slider[1].set_value(5.0).run()  # vraie dégradation forte : démontrée sur un an
+    assert any("**démontré**" in m.value for m in at.markdown)
+    at.slider[1].set_value(2.0).run()  # hausse modeste : un an ne suffit pas
+    assert any("pourtant passé de 1,5 à 2,0" in w.value for w in at.warning)
