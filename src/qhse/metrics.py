@@ -943,3 +943,19 @@ def poisson_rate_test(count_a: int, exposure_a: float, count_b: int,
     return {"rate_a": rate_a, "rate_b": rate_b,
             "ratio": rate_b / rate_a if rate_a > 0 else float("inf" if rate_b > 0 else "nan"),
             "p_value": float(p)}
+
+
+def dispersion_index(counts: Sequence[float] | np.ndarray) -> float:
+    """Indice de dispersion : variance / moyenne des comptages par période.
+
+    Lecture : pour une loi de Poisson, variance = moyenne, donc indice ≈ 1. Nettement plus
+    que 1 : les événements arrivent en grappes (une cause commune certains mois) ; moins
+    que 1 : plus réguliers que le hasard.
+    Entrée : comptages par période (au moins 2, moyenne > 0).
+    Sortie : variance (n − 1) / moyenne.
+    Exemple : dispersion_index([1, 2, 1, 1, 0, 1, 2]) -> 0,42.
+    """
+    x = np.asarray(counts, dtype=float)
+    if len(x) < 2 or x.mean() == 0:
+        raise ValueError("il faut au moins 2 périodes et au moins un événement")
+    return float(x.var(ddof=1) / x.mean())

@@ -14,6 +14,7 @@ from qhse.metrics import (
     coverage_pct,
     critical_value,
     daily_scrap,
+    dispersion_index,
     event_study,
     events_per_intervention,
     expected_out_of_tolerance_pct,
@@ -553,3 +554,11 @@ def test_poisson_rate_test():
     assert poisson_rate_test(0, 1, 0, 1)["p_value"] == 1.0
     # expositions différentes : 10 en 1 an contre 10 en 2 ans, c'est deux fois moins souvent
     assert poisson_rate_test(10, 1, 10, 2)["ratio"] == 0.5
+
+
+def test_dispersion_index():
+    assert dispersion_index([1, 2, 1, 1, 0, 1, 2]) == pytest.approx(0.4167, abs=1e-4)
+    counts = np.random.default_rng(42).poisson(1.5, 5000)
+    assert dispersion_index(counts) == pytest.approx(1.0, abs=0.06)  # Poisson : ≈ 1
+    with pytest.raises(ValueError):
+        dispersion_index([0, 0, 0])
