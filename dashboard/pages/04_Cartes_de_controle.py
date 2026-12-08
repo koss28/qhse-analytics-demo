@@ -1,8 +1,10 @@
 """Chapitre 4 — Cartes de contrôle.
 
 Question : quand faut-il arrêter la machine, et quand faut-il la laisser tranquille ?
-Calculs : qhse.spc (carte X̄/R : constantes, limites, règles de lecture, vitesse de détection ;
-carte p), qhse.simulation (machine qui change, rebut), qhse.plots (carte de contrôle).
+Calculs : qhse.spc (carte X̄/R : constantes, limites, règles de lecture, vitesse de détection,
+alerte avant une casse), qhse.simulation (machine qui change), qhse.plots (carte de contrôle).
+Données : autocontrôle du diamètre 1 de M07 et registre de maintenance (casses de broche).
+La carte p (proportion de rebut) est au chapitre 8, avec les proportions.
 """
 
 import numpy as np
@@ -10,16 +12,17 @@ import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_measurements, load_tables
 from qhse import plots
-from qhse.simulation import simulate_defectives, simulate_process_change
+from qhse.simulation import simulate_process_change
 from qhse.spc import (
     A2,
     D2,
     D3,
     D4,
     RULES,
+    alert_lead_times,
     arl_limits_only,
-    p_chart,
     simulate_run_length,
     xbar_r,
     xbar_r_limits,
@@ -28,6 +31,8 @@ from qhse.spc import (
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     page_setup,
@@ -50,7 +55,11 @@ CHANGE_AT = 25     # la machine change à partir de la 26e équipe
 # Avec « Nouveau tirage », une fausse alerte peut apparaître : c'est réel (bloc « vitesse »).
 DEFAULT_SEED = 49
 SHIFTS = np.arange(0.0, 3.01, 0.25)  # décalages de la courbe « vitesse de détection »
-P_BEFORE, P_AFTER, P_SIZE = 0.01, 0.025, 400  # exemple de carte p : rebut 1 % puis 2,5 %
+# Application : M07, limites sur ses 100 premières équipes (janvier – mars 2024, avant toute
+# casse) ; une alerte « utile » tombe dans les 3 semaines qui précèdent une casse de broche.
+MACHINE = "M07"
+DATA_REFERENCE = 100
+WINDOW_DAYS = 21
 SHIFTS_PER_WEEK = 10  # 2 équipes × 5 jours : pour traduire des équipes en semaines
 
 
@@ -63,6 +72,22 @@ def detection_speed() -> pd.DataFrame:
         "rules": [simulate_run_length(s, N, rules=True, runs=1000, max_subgroups=1000).mean()
                   for s in SHIFTS],
     })
+
+
+@st.cache_data(show_spinner=False)
+def machine_subgroups(machine: str) -> pd.DataFrame:
+    """Mesures d1 d'autocontrôle d'une machine, triées dans l'ordre du temps."""
+    m = load_measurements()
+    m = m[(m["measured_by_ws"] == machine) & (m["origin_workstation_id"] == machine)]
+    return m.sort_values("measured_at")
+
+
+@st.cache_data(show_spinner=False)
+def spindle_breaks(machine: str) -> pd.DataFrame:
+    """Casses de broche de la machine, lues dans le registre de maintenance."""
+    events = load_tables()["maintenance_events"]
+    return events[(events["workstation_id"] == machine) & (events["kind"] == "panne")
+                  & (events["parts_replaced"] == "broche")].sort_values("start_at")
 
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
@@ -235,30 +260,94 @@ st.markdown(
     "on simule (bloc 2)."
 )
 
-# Carte p : même idée pour un comptage
-st.markdown("##### Et pour le rebut ? La carte p")
-st.latex(r"\bar{p} \pm 3\sqrt{\frac{\bar{p}\,(1-\bar{p})}{n}}")
-st.markdown(
-    "Quand on **compte** des pièces mauvaises au lieu de mesurer, on suit la proportion p de "
-    "chaque équipe. **p̄** : proportion moyenne sur la période de référence ; **n** : pièces "
-    "produites par l'équipe. Plus l'équipe produit, plus ses limites sont serrées. La LIC est "
-    "souvent 0 : un rebut faible ne se voit qu'avec beaucoup de pièces."
-)
-defectives = simulate_defectives(N_SUBGROUPS, P_SIZE, P_BEFORE, CHANGE_AT, P_AFTER, seed)
-p_table, p_bar = p_chart(defectives, np.full(N_SUBGROUPS, P_SIZE), reference=REFERENCE)
-x = np.arange(1, N_SUBGROUPS + 1)
-fig = plots.control_chart(x, 100 * p_table["p"], 100 * p_bar, 100 * p_table["lcl"].iloc[0],
-                          100 * p_table["ucl"].iloc[0], "rebut de l'équipe (%)",
-                          p_table["out"], "p̄", "équipe")
-show_chart(_marks(fig))
-st.caption(f"Exemple simulé : {P_SIZE} pièces par équipe, rebut {fr(100 * P_BEFORE, 1)} % "
-           f"puis {fr(100 * P_AFTER, 1)} % à partir de l'équipe {CHANGE_AT + 1} (nouvel outil, "
-           "nouvelle matière…). Limites calculées sur les 20 premières équipes.")
-
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : la carte X̄/R du diamètre 1 de la machine M07, dont l'outil "
-        "s'use, et ce qu'elle montre avant les casses ; la carte p du rebut selon le nombre "
-        "d'équipes depuis le changement d'outil.")
+st.markdown(
+    f"Données : l'**autocontrôle** du diamètre 1 de **{MACHINE}** pendant 2 ans (5 pièces par "
+    f"équipe), en position dans la tolérance (−1 et +1 = limites). Les limites de contrôle "
+    f"sont calculées sur ses **{DATA_REFERENCE} premières équipes** (début 2024, avant toute "
+    "casse), puis gardées. Les **casses de broche** viennent du registre de maintenance."
+)
+data_rules = st.toggle("Ajouter les règles des séries", key="rules_data",
+                       help="Comme au bloc 2 : plus d'alertes, plus tôt, mais aussi pour rien")
+measures = machine_subgroups(MACHINE)
+breaks = spindle_breaks(MACHINE)
+data_stats, data_limits = xbar_r(measures["d1_pos"], measures["report_id"],
+                                 reference=DATA_REFERENCE, rules=data_rules)
+data_stats = data_stats.join(measures.groupby("report_id")["measured_at"].min().rename("time"))
+
+
+# A. Les deux cartes sur 2 ans, casses de broche en repère
+def _breaks(fig):
+    for when in breaks["start_at"]:
+        plots.add_center(fig, when, "casse")
+    return fig
+
+
+st.markdown(f"**Carte R de {MACHINE}**")
+show_chart(_breaks(plots.control_chart(
+    data_stats["time"], data_stats["range"], data_limits["r_center"], data_limits["r_lcl"],
+    data_limits["r_ucl"], "étendue R", data_stats["r_out"], "R̄", "date")))
+st.markdown(f"**Carte X̄ de {MACHINE}**")
+show_chart(_breaks(plots.control_chart(
+    data_stats["time"], data_stats["mean"], data_limits["xbar_center"],
+    data_limits["xbar_lcl"], data_limits["xbar_ucl"], "moyenne x̄", data_stats["xbar_out"],
+    "x̿", "date")))
+
+# B. Avant chaque casse : quand la carte X̄ a-t-elle donné l'alerte ?
+lead, others = alert_lead_times(data_stats["time"], data_stats["xbar_out"],
+                                list(breaks["start_at"]), WINDOW_DAYS)
+st.dataframe(
+    pd.DataFrame({
+        "casse de broche": lead["event"].dt.strftime("%d/%m/%Y"),
+        "première alerte X̄": lead["first_alert"].dt.strftime("%d/%m/%Y %Hh"),
+        "jours avant": lead["days_before"],
+        "équipes avant": lead["subgroups_before"],
+    }),
+    hide_index=True,
+)
+hours_lost = float((breaks["end_at"] - breaks["start_at"]).dt.total_seconds().sum() / 3600)
+cols = st.columns(3)
+cols[0].metric("Casses annoncées à l'avance", f"{int(lead['days_before'].notna().sum())} / "
+               f"{len(lead)}", help=f"Alerte dans les {WINDOW_DAYS} jours avant la casse")
+cols[1].metric("Autres alertes en 2 ans", others,
+               help="Alertes sans casse dans les 3 semaines suivantes")
+cols[2].metric("Arrêt des casses", f"{fr(hours_lost, 0)} h",
+               help="Durée totale des réparations de broche (registre de maintenance)")
+
+# C. Conclusion calculée
+r_alerts = int(data_stats["r_out"].sum())
+announced = lead.dropna(subset=["days_before"])
+if announced.empty:
+    st.markdown("**Conclusion.** La carte n'a annoncé aucune casse.")
+else:
+    st.markdown(
+        f"**Conclusion.** La carte X̄ a donné l'alerte **{int(announced['days_before'].min())} à "
+        f"{int(announced['days_before'].max())} jours avant** chacune des {len(announced)} "
+        f"casses de broche ({int(announced['subgroups_before'].min())} à "
+        f"{int(announced['subgroups_before'].max())} équipes). La carte R reste presque calme "
+        f"({r_alerts} points signalés en 2 ans) : ce n'est pas la dispersion qui change, c'est "
+        "la **moyenne qui dérive** — l'usure de l'outil. Changer l'outil à la première alerte "
+        f"aurait évité {len(announced)} arrêts, soit {fr(hours_lost, 0)} h de réparation. "
+        f"En échange : {others} autres alertes en 2 ans, à vérifier (sans casse à la suite)."
+    )
+if data_rules:
+    st.caption("Avec les règles des séries, l'alerte n'arrive guère plus tôt (la dérive est "
+               "rapide), mais les autres alertes se multiplient : sur cette machine, le point "
+               "hors limites seul suffit.")
+
+# D. Erreur fréquente, chiffrée sur ces données
+beyond_tolerance = data_stats["mean"].abs() > 1  # moyenne hors tolérance (± 1)
+tol_lead, _ = alert_lead_times(data_stats["time"], beyond_tolerance, list(breaks["start_at"]),
+                               WINDOW_DAYS)
+data_note()
+common_mistake(
+    "Surveiller les moyennes avec les **limites de tolérance** au lieu des limites de "
+    f"contrôle. Sur {MACHINE}, en 2 ans, **{int(beyond_tolerance.sum())}** moyenne(s) de "
+    "5 pièces sont sorties de la tolérance : une telle « carte » aurait annoncé "
+    f"**{int(tol_lead['days_before'].notna().sum())} casse(s) sur {len(tol_lead)}**. Les limites "
+    "de contrôle (voix de la machine) voient la dérive bien avant que la tolérance (voix du "
+    "client) ne soit touchée."
+)
 
 footer(CHAPTER)

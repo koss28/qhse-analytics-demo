@@ -246,3 +246,15 @@ def test_chapter4_detection_speed_text():
     at = run_page(get_chapter(4).path)
     text = next(m.value for m in at.markdown if "petit décalage" in m.value)
     assert "33 équipes" in text and "370" in text  # point hors limites seul, 0,5σ et 0σ
+
+
+
+def test_chapter4_application_m07_announces_spindle_breaks():
+    at = run_page(get_chapter(4).path)
+    assert _metric(at, "Casses annoncées à l'avance") == "3 / 3"  # scénario 1 : usure M07
+    conclusion = next(m.value for m in at.markdown if m.value.startswith("**Conclusion.**"))
+    assert "jours avant" in conclusion and "moyenne qui dérive" in conclusion
+    plain_others = int(_metric(at, "Autres alertes en 2 ans"))
+    assert "1 casse(s) sur 3" in at.warning[-1].value  # la tolérance voit trop tard
+    at.toggle[1].set_value(True).run()  # règles des séries sur les données
+    assert int(_metric(at, "Autres alertes en 2 ans")) > plain_others
