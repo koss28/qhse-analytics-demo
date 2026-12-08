@@ -131,3 +131,16 @@ def test_control_chart():
     assert [a.text for a in fig.layout.annotations] == ["x̿", "LIC", "LSC"]
     assert all(s.y0 == s.y1 for s in fig.layout.shapes)  # lignes horizontales
     assert len(plots.control_chart([1], [0.0], 0.0, 0.0, 1.0, "R").data) == 1  # sans masque
+
+
+
+def test_scatter():
+    fig = plots.scatter([1, 2, 3], [3, 2, 1], "x", "y")
+    assert len(fig.data) == 1 and fig.data[0].marker.color == plots.PRIMARY
+    assert fig.layout.showlegend is False
+    assert fig.layout.xaxis.showgrid is True  # grille des deux côtés
+    marked = plots.scatter([1, 2, 3], [3, 2, 1], "x", "y", highlight=[False, False, True],
+                           highlight_name="aberrants")
+    points, outliers = marked.data
+    assert list(outliers.x) == [3] and outliers.marker.color == plots.COMPARISON
+    assert outliers.name == "aberrants" and marked.layout.showlegend is True

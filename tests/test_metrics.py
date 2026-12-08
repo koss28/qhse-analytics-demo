@@ -7,9 +7,12 @@ import pandas as pd
 import pytest
 
 from qhse.metrics import (
+    correlation,
     expected_out_of_tolerance_pct,
     group_dispersion,
+    linear_residuals,
     out_of_tolerance_pct,
+    partial_correlation,
     scrap_rate_pct,
     skewness,
     summary_stats,
@@ -103,3 +106,60 @@ def test_skewness_undefined():
     assert math.isnan(skewness([1, 2]))
     assert math.isnan(skewness([5, 5, 5]))
     assert skewness([1, 2, 3, np.nan]) == pytest.approx(0.0)  # NaN ignorés
+
+
+# --- Corrélation (chapitre 5) ---------------------------------------------------------------
+
+
+def test_correlation_pearson_and_spearman():
+    assert correlation([1, 2, 3, 4], [2, 4, 6, 8]) == pytest.approx(1.0)
+    assert correlation([1, 2, 3, 4], [8, 6, 4, 2]) == pytest.approx(-1.0)
+    # monte toujours, mais pas en ligne droite : Spearman = 1, Pearson < 1
+    x, y = [1, 2, 3, 4, 5], [1, 2, 3, 4, 100]
+    assert correlation(x, y, "spearman") == pytest.approx(1.0)
+    assert correlation(x, y) < 0.8
+
+
+def test_correlation_outlier_moves_pearson_more_than_spearman():
+    rng = np.random.default_rng(42)
+    x = rng.standard_normal(50)
+    y = 0.6 * x + 0.8 * rng.standard_normal(50)
+    x2, y2 = np.append(x, 4.0), np.append(y, -4.0)  # un point aberrant contre la tendance
+    pearson_drop = correlation(x, y) - correlation(x2, y2)
+    spearman_drop = correlation(x, y, "spearman") - correlation(x2, y2, "spearman")
+    assert pearson_drop > 2 * spearman_drop > 0
+
+
+def test_correlation_undefined_and_invalid():
+    assert math.isnan(correlation([1, 2], [3, 4]))  # moins de 3 paires
+    assert math.isnan(correlation([1, 1, 1], [1, 2, 3]))  # série constante
+    assert correlation([1, 2, 3, np.nan], [1, 2, 3, 10]) == pytest.approx(1.0)  # NaN ignoré
+    with pytest.raises(ValueError):
+        correlation([1, 2, 3], [1, 2])
+    with pytest.raises(ValueError):
+        correlation([1, 2, 3], [1, 2, 3], "kendall")
+
+
+def test_linear_residuals():
+    np.testing.assert_allclose(linear_residuals([2, 4, 6], [1, 2, 3]), [0, 0, 0], atol=1e-12)
+    res = linear_residuals([1, 3, 2, 5], [1, 2, 3, 4])
+    assert res.mean() == pytest.approx(0.0, abs=1e-12)
+    assert correlation(res, [1, 2, 3, 4]) == pytest.approx(0.0, abs=1e-12)  # plus de lien
+
+
+def test_partial_correlation_removes_common_factor():
+    rng = np.random.default_rng(42)
+    z = rng.standard_normal(5000)
+    x = 0.8 * z + 0.6 * rng.standard_normal(5000)
+    y = 0.8 * z + 0.6 * rng.standard_normal(5000)
+    assert correlation(x, y) == pytest.approx(0.64, abs=0.03)  # lien dû à z seulement
+    assert partial_correlation(x, y, z) == pytest.approx(0.0, abs=0.03)
+    direct = x + 0.5 * rng.standard_normal(5000)  # y lié directement à x
+    assert partial_correlation(x, direct, z) > 0.5  # un vrai lien reste
+
+
+def test_partial_correlation_edge_cases():
+    assert math.isnan(partial_correlation([1, 2, 3], [1, 2, 3], [1, 2, 3]))  # < 4 paires
+    assert math.isnan(partial_correlation([1, 2, 3, 4], [4, 3, 2, 1], [5, 5, 5, 5]))
+    with pytest.raises(ValueError):
+        partial_correlation([1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3])

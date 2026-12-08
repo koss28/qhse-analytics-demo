@@ -166,3 +166,76 @@ def simulate_defectives(
         raise ValueError("change_at doit être entre 0 et n_subgroups")
     probs = np.where(np.arange(n_subgroups) >= change_at, p_after, p)
     return np.random.default_rng(seed).binomial(size, probs)
+
+
+# --- Chapitre 5 : corrélation ---------------------------------------------------------------
+
+OUTLIER_CORNERS = {"haut": 1.0, "bas": -1.0}  # position verticale des points aberrants
+
+
+def simulate_correlated(n: int, r: float, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """n paires (x, y) centrées réduites dont la corrélation « vraie » vaut r.
+
+    Construction : x normal ; y = r · x + √(1 − r²) · bruit. La part r · x est ce que y
+    « suit » de x, le bruit est le reste ; avec ces poids, σ de y vaut 1 et corr(x, y) = r.
+
+    Entrée : nombre de paires n ≥ 2, r entre −1 et 1, graine.
+    Sortie : (x, y), deux tableaux de n valeurs.
+    Exemple : simulate_correlated(50, 0.6) -> r observé proche de 0,6 (± le hasard).
+    """
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    if not -1 <= r <= 1:
+        raise ValueError("r doit être entre −1 et 1")
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal(n)
+    y = r * x + np.sqrt(1 - r**2) * rng.standard_normal(n)
+    return x, y
+
+
+def add_outliers(x: np.ndarray, y: np.ndarray, count: int, corner: str = "bas",
+                 distance: float = 4.0, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """Ajoute `count` points aberrants loin à droite, en haut ou en bas (ex. erreur de saisie).
+
+    Règles : points vers x ≈ +distance et y ≈ ± distance (OUTLIER_CORNERS), avec un petit
+    écart aléatoire pour qu'ils ne se superposent pas ; ils sont placés À LA FIN des tableaux
+    (les `count` derniers points).
+
+    Entrée : x, y, nombre de points ≥ 0, coin ("haut" ou "bas"), distance (en σ), graine.
+    Sortie : (x, y) allongés de `count` points.
+    Exemple : add_outliers(x, y, 2, "bas") -> 2 points vers (4, −4).
+    """
+    if corner not in OUTLIER_CORNERS:
+        raise ValueError(f"coin inconnu : {corner!r} ({', '.join(OUTLIER_CORNERS)})")
+    if count < 0:
+        raise ValueError("count doit être ≥ 0")
+    jitter = np.random.default_rng(seed).normal(0, 0.3, (2, count))
+    new_x = distance + jitter[0]
+    new_y = OUTLIER_CORNERS[corner] * distance + jitter[1]
+    return np.concatenate([x, new_x]), np.concatenate([y, new_y])
+
+
+def simulate_confounded(n: int, strength: float, seed: int = 42) -> dict[str, np.ndarray]:
+    """Deux grandeurs SANS lien direct, poussées toutes deux par un facteur caché (la cadence).
+
+    Modèle (tout en écarts réduits) :
+      cadence ~ normale ;
+      rebut   = strength · cadence + √(1 − strength²) · bruit₁ ;
+      blessés = strength · cadence + √(1 − strength²) · bruit₂ ;
+    rebut et blessures ne dépendent pas l'un de l'autre : leur corrélation vaut strength²,
+    entièrement due à la cadence. À cadence égale, elle est nulle.
+
+    Entrée : nombre d'équipes n ≥ 2, force du facteur caché entre 0 et 1, graine.
+    Sortie : {"cadence", "scrap", "injuries"} (tableaux de n valeurs).
+    Exemple : simulate_confounded(200, 0.8) -> corr(scrap, injuries) ≈ 0,64.
+    """
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    if not 0 <= strength <= 1:
+        raise ValueError("strength doit être entre 0 et 1")
+    rng = np.random.default_rng(seed)
+    cadence = rng.standard_normal(n)
+    noise = np.sqrt(1 - strength**2)
+    return {"cadence": cadence,
+            "scrap": strength * cadence + noise * rng.standard_normal(n),
+            "injuries": strength * cadence + noise * rng.standard_normal(n)}

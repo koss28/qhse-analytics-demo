@@ -161,3 +161,86 @@ def scrap_rate_pct(shift_reports: pd.DataFrame, defect_counts: pd.DataFrame) -> 
     scrap = defect_counts.groupby("origin_workstation_id")["qty"].sum()
     scrap = scrap.reindex(produced.index, fill_value=0)
     return (100 * scrap / produced).rename("scrap_pct")
+
+
+# --- Corrélation (chapitre 5) ---------------------------------------------------------------
+
+
+def _paired(x: Sequence[float], y: Sequence[float]) -> tuple[np.ndarray, np.ndarray]:
+    """Paires (x, y) sans valeur manquante ; x et y doivent avoir la même longueur."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if x.shape != y.shape:
+        raise ValueError("x et y doivent avoir la même longueur")
+    keep = ~(np.isnan(x) | np.isnan(y))
+    return x[keep], y[keep]
+
+
+def correlation(x: Sequence[float], y: Sequence[float], method: str = "pearson") -> float:
+    """Coefficient de corrélation r entre deux séries : −1 (opposées) … 0 (aucun lien) … +1.
+
+    Méthodes :
+      - "pearson"  : lien en LIGNE DROITE ; r = covariance / (σx · σy). Sensible aux points
+                     aberrants : un seul point très loin peut créer ou effacer un lien ;
+      - "spearman" : même calcul sur les RANGS (1er, 2e, 3e…) au lieu des valeurs : mesure si
+                     y monte quand x monte, même si ce n'est pas en ligne droite ; un point
+                     aberrant n'est plus qu'un rang parmi d'autres, il pèse beaucoup moins.
+
+    Règles : paires avec NaN ignorées ; moins de 3 paires, ou une série constante -> NaN.
+    Entrée : x, y (même longueur), méthode.
+    Sortie : r.
+    Exemple : correlation([1, 2, 3], [2, 4, 7]) -> 0.99 ; spearman -> 1.0
+    """
+    if method not in ("pearson", "spearman"):
+        raise ValueError(f"méthode inconnue : {method!r} (pearson ou spearman)")
+    x, y = _paired(x, y)
+    if len(x) < 3 or x.std() == 0 or y.std() == 0:
+        return float("nan")
+    if method == "spearman":
+        # A. remplacer les valeurs par leurs rangs (ex aequo : rang moyen)
+        x = pd.Series(x).rank().to_numpy()
+        y = pd.Series(y).rank().to_numpy()
+    # B. r de Pearson
+    return float(np.corrcoef(x, y)[0, 1])
+
+
+def partial_correlation(x: Sequence[float], y: Sequence[float],
+                        control: Sequence[float]) -> float:
+    """Corrélation entre x et y « à control égal » : le lien qui reste sans le facteur commun.
+
+    Idée : si une troisième grandeur (la cadence, la saison…) fait monter x ET y, x et y sont
+    corrélés sans que l'un agisse sur l'autre. On retire de x et de y ce que `control`
+    explique (droite de régression), puis on corrèle ce qui reste (les résidus).
+
+    Étapes :
+      A. résidus de x après la droite x ~ control (linear_residuals) ;
+      B. résidus de y après la droite y ~ control ;
+      C. r de Pearson entre les deux résidus.
+
+    Entrée : x, y, control (même longueur).
+    Sortie : r partiel (NaN si moins de 4 paires complètes).
+    Exemple : x et y tous deux poussés par la cadence, sans lien direct -> r ≈ 0,6 mais
+              partial_correlation ≈ 0.
+    """
+    x, y, z = (np.asarray(v, dtype=float) for v in (x, y, control))
+    if not (x.shape == y.shape == z.shape):
+        raise ValueError("x, y et control doivent avoir la même longueur")
+    keep = ~(np.isnan(x) | np.isnan(y) | np.isnan(z))
+    x, y, z = x[keep], y[keep], z[keep]
+    if len(x) < 4 or z.std() == 0:
+        return float("nan")
+    return correlation(linear_residuals(x, z), linear_residuals(y, z))
+
+
+def linear_residuals(values: Sequence[float], control: Sequence[float]) -> np.ndarray:
+    """Ce qui reste de `values` quand on retire la part expliquée par `control` (en ligne droite).
+
+    Étapes : droite des moindres carrés values ≈ a · control + b, puis résidu = valeur − droite.
+    Les résidus ont une moyenne nulle ; ils montrent les écarts « à control égal ».
+
+    Entrée : valeurs et facteur de contrôle (même longueur, sans NaN, control non constant).
+    Sortie : tableau des résidus.
+    Exemple : linear_residuals([2, 4, 6], [1, 2, 3]) -> [0, 0, 0] (tout est expliqué).
+    """
+    v, z = np.asarray(values, dtype=float), np.asarray(control, dtype=float)
+    slope, intercept = np.polyfit(z, v, 1)
+    return v - (slope * z + intercept)

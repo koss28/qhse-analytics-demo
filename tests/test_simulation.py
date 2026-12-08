@@ -3,9 +3,13 @@
 import numpy as np
 import pytest
 
-from qhse.metrics import skewness
+from qhse.metrics import correlation, partial_correlation, skewness
 from qhse.simulation import (
+    OUTLIER_CORNERS,
     SHAPES,
+    add_outliers,
+    simulate_confounded,
+    simulate_correlated,
     simulate_defectives,
     simulate_normal,
     simulate_process_change,
@@ -113,3 +117,52 @@ def test_simulate_defectives():
         simulate_defectives(5, 10, 1.5, 2, 0.1)
     with pytest.raises(ValueError):
         simulate_defectives(5, 10, 0.1, 6, 0.1)
+
+
+
+# --- Chapitre 5 : corrélation -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("r", [-0.8, 0.0, 0.6, 1.0])
+def test_simulate_correlated(r):
+    x, y = simulate_correlated(50_000, r)
+    assert correlation(x, y) == pytest.approx(r, abs=0.02)
+    assert y.std() == pytest.approx(1.0, abs=0.02)
+
+
+def test_simulate_correlated_invalid_and_reproducible():
+    with pytest.raises(ValueError):
+        simulate_correlated(1, 0.5)
+    with pytest.raises(ValueError):
+        simulate_correlated(10, 1.5)
+    a = simulate_correlated(10, 0.5, seed=7)
+    b = simulate_correlated(10, 0.5, seed=7)
+    assert all(np.array_equal(u, v) for u, v in zip(a, b))
+
+
+def test_add_outliers():
+    x, y = np.zeros(5), np.zeros(5)
+    x2, y2 = add_outliers(x, y, 2, "bas")
+    assert len(x2) == len(y2) == 7
+    assert np.all(x2[-2:] > 2) and np.all(y2[-2:] < -2)  # en bas à droite
+    _, y3 = add_outliers(x, y, 1, "haut")
+    assert y3[-1] > 2
+    assert set(OUTLIER_CORNERS) == {"haut", "bas"}
+    assert len(add_outliers(x, y, 0)[0]) == 5
+    with pytest.raises(ValueError):
+        add_outliers(x, y, 1, "gauche")
+    with pytest.raises(ValueError):
+        add_outliers(x, y, -1)
+
+
+def test_simulate_confounded():
+    d = simulate_confounded(50_000, 0.8)
+    assert correlation(d["scrap"], d["injuries"]) == pytest.approx(0.64, abs=0.02)  # 0,8²
+    assert partial_correlation(d["scrap"], d["injuries"], d["cadence"]) == pytest.approx(
+        0.0, abs=0.02)
+    none = simulate_confounded(50_000, 0.0)
+    assert correlation(none["scrap"], none["injuries"]) == pytest.approx(0.0, abs=0.02)
+    with pytest.raises(ValueError):
+        simulate_confounded(10, 1.2)
+    with pytest.raises(ValueError):
+        simulate_confounded(1, 0.5)

@@ -406,3 +406,40 @@ def control_chart(
     add_center(fig, center, center_label, axis="y")
     add_limits(fig, lcl, ucl, kind="control", axis="y")
     return fig
+
+
+def scatter(
+    x: Sequence[float],
+    y: Sequence[float],
+    x_title: str,
+    y_title: str,
+    highlight: Sequence[bool] | None = None,
+    highlight_name: str = "points mis en évidence",
+    height: int = 340,
+) -> go.Figure:
+    """Nuage de points : une paire (x, y) = un point (une équipe, une pièce…).
+
+    Règles : points PRIMARY semi-transparents (on voit où ils s'entassent) ; les points de
+    `highlight` (ex. points aberrants) en COMPARISON, plus gros, avec une légende ;
+    axes avec grille fine des deux côtés (on lit x ET y).
+
+    Entrée : x, y, titres, masque de mise en évidence, nom de ces points, hauteur.
+    Exemple : scatter(x, y, "cadence", "rebut (%)", highlight=[False] * 48 + [True] * 2)
+    """
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    mask = (np.zeros(len(x), dtype=bool) if highlight is None
+            else np.asarray(highlight, dtype=bool))
+    fig = go.Figure(go.Scatter(
+        x=x[~mask], y=y[~mask], mode="markers", name="points",
+        marker=dict(size=7, color=PRIMARY, opacity=0.6, line=dict(color=SURFACE, width=1)),
+        hovertemplate="x %{x:.2f}<br>y %{y:.2f}<extra></extra>",
+    ))
+    if mask.any():
+        fig.add_trace(go.Scatter(
+            x=x[mask], y=y[mask], mode="markers", name=highlight_name,
+            marker=dict(size=10, color=COMPARISON, line=dict(color=SURFACE, width=1.5)),
+            hovertemplate="x %{x:.2f}<br>y %{y:.2f}<extra>" + highlight_name + "</extra>",
+        ))
+    fig = style_figure(fig, x_title, y_title, height, legend=bool(mask.any()))
+    fig.update_xaxes(showgrid=True, gridcolor=GRID)
+    return fig
