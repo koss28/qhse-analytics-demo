@@ -668,3 +668,96 @@ def family_false_alarm_pct(alpha: float, k: int) -> float:
     if k < 1:
         raise ValueError("k doit être ≥ 1")
     return float(100 * (1 - (1 - alpha) ** k))
+
+
+
+# --- Proportions et χ² (chapitre 8) -----------------------------------------------------------
+
+
+def chi2_test(table: Sequence[Sequence[float]] | np.ndarray) -> dict:
+    """Test du χ² d'indépendance sur un tableau de comptages (lignes = groupes, colonnes = issues).
+
+    Idée : si le groupe n'a aucun effet (H0), chaque ligne se répartit entre les colonnes
+    comme le total. On calcule ce qu'on ATTENDRAIT dans chaque case, puis l'écart avec ce
+    qu'on OBSERVE.
+
+    Étapes :
+      A. attendu E = total de la ligne × total de la colonne / grand total ;
+      B. χ² = Σ (O − E)² / E : chaque case ajoute son écart, rapporté à ce qu'on attendait ;
+      C. degrés de liberté = (lignes − 1) × (colonnes − 1) ;
+      D. p-value = probabilité d'un χ² au moins aussi grand sous H0 (loi du χ²).
+    Règle d'usage : la loi du χ² n'est fiable que si chaque attendu E ≥ 5 (`min_expected`) ;
+    sinon, préférer le test exact de Fisher (voir two_proportion_test).
+
+    Entrée : tableau r × c de comptages (r, c ≥ 2), aucune ligne ni colonne vide.
+    Sortie : {"chi2", "dof", "p_value", "expected" (tableau r × c), "min_expected"}.
+    Exemple : chi2_test([[10, 490], [20, 480]]) -> χ² ≈ 3,44, dof 1, p ≈ 0,064
+    """
+    from scipy.stats import chi2
+
+    observed = np.asarray(table, dtype=float)
+    if observed.ndim != 2 or min(observed.shape) < 2:
+        raise ValueError("il faut un tableau d'au moins 2 lignes et 2 colonnes")
+    rows, cols = observed.sum(axis=1), observed.sum(axis=0)
+    if (rows == 0).any() or (cols == 0).any():
+        raise ValueError("une ligne ou une colonne est vide : le χ² n'existe pas")
+    # A. attendus sous H0
+    expected = np.outer(rows, cols) / observed.sum()
+    # B. somme des écarts relatifs
+    stat = float(((observed - expected) ** 2 / expected).sum())
+    # C–D. degrés de liberté et p-value
+    dof = (observed.shape[0] - 1) * (observed.shape[1] - 1)
+    return {"chi2": stat, "dof": dof, "p_value": float(chi2.sf(stat, dof)),
+            "expected": expected, "min_expected": float(expected.min())}
+
+
+def two_proportion_test(count_a: int, n_a: int, count_b: int, n_b: int) -> dict:
+    """Compare deux proportions (pièces mauvaises / pièces) : A (avant) et B (après).
+
+    Règles :
+      - tableau 2 × 2 : lignes A, B ; colonnes mauvaises, bonnes ; test du χ² (chi2_test),
+        sans correction de continuité (pour un 2 × 2, χ² = z² du test classique de deux
+        proportions : les deux tests sont le même) ;
+      - p-value exacte de Fisher en plus : à utiliser si un attendu est < 5 (défauts rares) ;
+      - ratio = p_B / p_A (inf si p_A = 0) : la taille de l'effet, à lire avant la p-value.
+
+    Entrée : mauvaises et total de A, mauvaises et total de B.
+    Sortie : {"p_a", "p_b", "diff" (p_B − p_A), "ratio", "chi2", "p_value", "fisher_p",
+              "min_expected", "expected"}.
+    Exemple : two_proportion_test(10, 500, 20, 500) -> p_a 2 %, p_b 4 %, ratio 2, p ≈ 0,064
+    """
+    from scipy.stats import fisher_exact
+
+    if not (0 <= count_a <= n_a and 0 <= count_b <= n_b) or min(n_a, n_b) < 1:
+        raise ValueError("comptages impossibles : 0 ≤ mauvaises ≤ total, total ≥ 1")
+    table = [[count_a, n_a - count_a], [count_b, n_b - count_b]]
+    p_a, p_b = count_a / n_a, count_b / n_b
+    result = {"p_a": p_a, "p_b": p_b, "diff": p_b - p_a,
+              "ratio": p_b / p_a if p_a > 0 else float("inf")}
+    if count_a + count_b in (0, n_a + n_b):
+        # aucune pièce mauvaise (ou aucune bonne) : rien à comparer
+        return result | {"chi2": 0.0, "p_value": 1.0, "fisher_p": 1.0, "min_expected": 0.0,
+                         "expected": np.array(table, dtype=float)}
+    test = chi2_test(table)
+    return result | {"chi2": test["chi2"], "p_value": test["p_value"],
+                     "fisher_p": float(fisher_exact(table).pvalue),
+                     "min_expected": test["min_expected"], "expected": test["expected"]}
+
+
+def pieces_needed_two_proportions(p_a: float, p_b: float, alpha: float = 0.05,
+                                  power: float = 0.8) -> int:
+    """Pièces nécessaires PAR GROUPE pour voir l'écart entre p_a et p_b (formule approchée).
+
+    Formule : n = (z_{1−α/2} + z_{puissance})² × (p_a(1 − p_a) + p_b(1 − p_b)) / (p_b − p_a)².
+    Lecture : l'écart à voir est au dénominateur, au carré : un écart deux fois plus petit
+    demande quatre fois plus de pièces. Les défauts rares demandent beaucoup de pièces.
+
+    Entrée : proportions (0 à 1, différentes), α, puissance voulue (0,8 = 80 % de chances).
+    Sortie : nombre de pièces par groupe, arrondi au-dessus.
+    Exemple : pieces_needed_two_proportions(0.01, 0.02) -> 2 316
+    """
+    if p_a == p_b:
+        raise ValueError("p_a et p_b doivent différer : un écart nul ne se détecte pas")
+    z = norm.ppf(1 - alpha / 2) + norm.ppf(power)
+    variance = p_a * (1 - p_a) + p_b * (1 - p_b)
+    return int(np.ceil(z**2 * variance / (p_b - p_a) ** 2))

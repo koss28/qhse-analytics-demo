@@ -297,3 +297,46 @@ def simulate_null_p_values(k: int, n: int, runs: int = 1, seed: int = 42) -> np.
     a = rng.standard_normal((runs, k, n))
     b = rng.standard_normal((runs, k, n))
     return ttest_ind(a, b, axis=2, equal_var=False).pvalue
+
+
+
+# --- Chapitre 8 : proportions -----------------------------------------------------------------
+
+
+def simulate_two_proportions(n: int, p_a: float, p_b: float, seed: int = 42) -> tuple[int, int]:
+    """Pièces mauvaises chez deux fournisseurs : n pièces chacun, proportions vraies p_a et p_b.
+
+    Règle : loi binomiale (chaque pièce est mauvaise avec sa probabilité, indépendamment).
+    Entrée : pièces par groupe, proportions vraies (0 à 1), graine.
+    Sortie : (mauvaises chez A, mauvaises chez B).
+    Exemple : simulate_two_proportions(500, 0.01, 0.02) -> environ (5, 10)
+    """
+    if not (0 <= p_a <= 1 and 0 <= p_b <= 1) or n < 1:
+        raise ValueError("p_a, p_b entre 0 et 1, n ≥ 1")
+    rng = np.random.default_rng(seed)
+    return int(rng.binomial(n, p_a)), int(rng.binomial(n, p_b))
+
+
+def simulate_proportion_detection_rate(n: int, p_a: float, p_b: float, alpha: float = 0.05,
+                                       runs: int = 2000, seed: int = 42) -> float:
+    """Sur `runs` comparaisons simulées, part (%) où le χ² 2 × 2 trouve p < α.
+
+    Lecture : si p_a = p_b, c'est le taux de FAUSSES alertes (≈ α) ; sinon la PUISSANCE.
+    Calcul (vectorisé, mêmes résultats que metrics.two_proportion_test) : pour un 2 × 2,
+    χ² = z², z = (p̂_B − p̂_A) / √(p̄(1 − p̄) × 2 / n), p̄ = proportion commune ;
+    un essai sans aucune pièce mauvaise ne donne pas d'alerte.
+    Entrée : pièces par groupe, proportions vraies, α, nombre d'essais, graine.
+    Sortie : pourcentage d'essais « significatifs ».
+    """
+    from scipy.stats import chi2
+
+    if n < 1:
+        raise ValueError("n doit être ≥ 1")
+    rng = np.random.default_rng(seed)
+    a = rng.binomial(n, p_a, runs) / n
+    b = rng.binomial(n, p_b, runs) / n
+    pooled = (a + b) / 2
+    variance = pooled * (1 - pooled) * 2 / n
+    with np.errstate(divide="ignore", invalid="ignore"):
+        stat = np.where(variance > 0, (b - a) ** 2 / variance, 0.0)
+    return float(100 * np.mean(chi2.sf(stat, 1) < alpha))

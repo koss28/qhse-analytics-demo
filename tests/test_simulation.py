@@ -15,9 +15,11 @@ from qhse.simulation import (
     simulate_normal,
     simulate_null_p_values,
     simulate_process_change,
+    simulate_proportion_detection_rate,
     simulate_shape,
     simulate_subgroups,
     simulate_two_groups,
+    simulate_two_proportions,
 )
 
 
@@ -204,3 +206,22 @@ def test_simulate_null_p_values_uniform_under_noise():
     p = simulate_null_p_values(50, 20, runs=200)
     assert (p < 0.05).mean() == pytest.approx(0.05, abs=0.01)
     assert (p < 0.05).any(axis=1).mean() > 0.8  # 1 − 0,95^50 ≈ 92 %
+
+
+def test_simulate_two_proportions():
+    a, b = simulate_two_proportions(10_000, 0.01, 0.03)
+    assert isinstance(a, int) and a == pytest.approx(100, abs=35)
+    assert b == pytest.approx(300, abs=60)
+    assert (a, b) == simulate_two_proportions(10_000, 0.01, 0.03)
+    with pytest.raises(ValueError):
+        simulate_two_proportions(100, 1.5, 0.1)
+
+
+def test_simulate_proportion_detection_rate():
+    from qhse.metrics import pieces_needed_two_proportions
+
+    # sans écart : fausses alertes ≈ α ; à n « nécessaire » : puissance ≈ 80 %
+    assert simulate_proportion_detection_rate(1000, 0.05, 0.05) == pytest.approx(5, abs=1.5)
+    n = pieces_needed_two_proportions(0.01, 0.02)
+    assert simulate_proportion_detection_rate(n, 0.01, 0.02) == pytest.approx(80, abs=4)
+    assert simulate_proportion_detection_rate(10, 0.0, 0.0) == 0.0  # aucune pièce mauvaise

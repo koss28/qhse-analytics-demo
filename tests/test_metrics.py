@@ -9,6 +9,7 @@ import pytest
 from qhse.metrics import (
     WEEKDAYS,
     bonferroni_alpha,
+    chi2_test,
     correlation,
     coverage_pct,
     critical_value,
@@ -27,6 +28,7 @@ from qhse.metrics import (
     partial_correlation,
     permutation_differences,
     permutation_p_value,
+    pieces_needed_two_proportions,
     proportion_ci,
     scrap_ci_by_post,
     scrap_rate_pct,
@@ -34,6 +36,7 @@ from qhse.metrics import (
     skewness,
     summary_stats,
     t_vs_normal_density,
+    two_proportion_test,
     two_sample_test,
     weekday_profile,
 )
@@ -405,3 +408,48 @@ def test_family_false_alarm_pct():
     assert family_false_alarm_pct(0.05, 20) == pytest.approx(64.15, abs=0.01)
     # avec Bonferroni, le risque de la famille reste sous α
     assert family_false_alarm_pct(bonferroni_alpha(0.05, 20), 20) < 5.0
+
+
+def test_chi2_test_matches_scipy():
+    from scipy.stats import chi2_contingency
+
+    table = [[10, 490], [20, 480], [15, 485]]
+    result = chi2_test(table)
+    ref = chi2_contingency(table, correction=False)
+    assert result["chi2"] == pytest.approx(ref.statistic)
+    assert result["p_value"] == pytest.approx(ref.pvalue)
+    assert result["dof"] == 2 and result["min_expected"] == pytest.approx(15.0)
+
+
+def test_chi2_test_rejects_empty_column():
+    with pytest.raises(ValueError):
+        chi2_test([[0, 10], [0, 20]])
+    with pytest.raises(ValueError):
+        chi2_test([[1, 2, 3]])
+
+
+def test_two_proportion_test_chi2_is_z_squared():
+    r = two_proportion_test(10, 500, 20, 500)
+    assert (r["p_a"], r["p_b"], r["ratio"]) == (0.02, 0.04, 2.0)
+    pooled = 30 / 1000
+    z = (0.04 - 0.02) / math.sqrt(pooled * (1 - pooled) * 2 / 500)
+    assert r["chi2"] == pytest.approx(z**2)
+    assert r["p_value"] == pytest.approx(0.0638, abs=1e-3)
+    assert r["fisher_p"] > r["p_value"]  # Fisher, exact, plus prudent ici
+
+
+def test_two_proportion_test_no_defects_and_errors():
+    r = two_proportion_test(0, 100, 0, 200)
+    assert r["p_value"] == 1.0 and r["ratio"] == float("inf")
+    assert two_proportion_test(0, 100, 3, 100)["ratio"] == float("inf")
+    with pytest.raises(ValueError):
+        two_proportion_test(5, 4, 1, 10)
+
+
+def test_pieces_needed_two_proportions():
+    assert pieces_needed_two_proportions(0.01, 0.02) == 2316
+    # écart deux fois plus petit : environ quatre fois plus de pièces
+    assert pieces_needed_two_proportions(0.10, 0.11) > 3.5 * pieces_needed_two_proportions(
+        0.10, 0.12)
+    with pytest.raises(ValueError):
+        pieces_needed_two_proportions(0.01, 0.01)
