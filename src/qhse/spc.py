@@ -571,3 +571,63 @@ def alert_lead_times(times: pd.Series, alerts: pd.Series, events: Sequence[pd.Ti
     # C. alertes sans événement à la suite
     others = int((alerts & ~in_any_window).sum())
     return pd.DataFrame(rows), others
+
+
+# --- Fourchette du Cpk (chapitre 6) ----------------------------------------------------------
+
+
+def cpk_ci(cpk: float, n: int, level: float = 0.95) -> tuple[float, float]:
+    """Intervalle de confiance d'un Cpk estimé sur n pièces (approximation de Bissell).
+
+    Formule : Cpk ± z · √( 1 / (9n) + Cpk² / (2(n − 1)) ).
+    Idée : le Cpk dépend de la moyenne ET de σ estimés sur les pièces ; avec 25 pièces,
+    tous deux sont incertains, et le Cpk aussi : ± 0,4 environ autour de 1,3.
+    Limite : la fourchette ne couvre que le hasard du tirage des n pièces, pas les changements
+    de la machine dans le temps (une étude courte ne voit qu'une période).
+
+    Entrée : Cpk estimé, nombre de pièces n ≥ 2, niveau.
+    Sortie : (bas, haut).
+    Exemple : cpk_ci(1.33, 25) -> (0,93, 1,73) ; cpk_ci(1.33, 125) -> (1,15, 1,51)
+    """
+    from scipy.stats import norm
+
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    z = float(norm.ppf((1 + level) / 2))
+    half = z * math.sqrt(1 / (9 * n) + cpk**2 / (2 * (n - 1)))
+    return cpk - half, cpk + half
+
+
+def capability_verdict_ci(low: float, high: float, target: float = CPK_TARGET) -> str:
+    """Verdict qui tient compte de la fourchette du Cpk.
+
+    Règles : toute la fourchette ≥ objectif -> "capable" (prouvé) ; toute la fourchette sous
+    l'objectif -> "non capable" (prouvé) ; sinon -> "indécis" (il faut plus de pièces).
+    """
+    if low >= target:
+        return "capable"
+    if high < target:
+        return "non capable"
+    return "indécis"
+
+
+def capability_ci_table(df: pd.DataFrame, value_col: str, group_col: str, subgroup_col: str,
+                        low: float | None, high: float | None, n_pieces: int | None = None,
+                        level: float = 0.95) -> pd.DataFrame:
+    """Cpk de chaque groupe (machine) sur ses n_pieces PREMIÈRES pièces, avec sa fourchette.
+
+    Comme une étude de capabilité de lancement : on ne dispose que des premières pièces.
+    Règles : df doit être trié dans l'ordre du temps ; n_pieces = None -> toutes les pièces ;
+    Cpk sur σ intra (capability) ; fourchette cpk_ci ; verdict capability_verdict_ci.
+
+    Entrée : mesures, colonnes valeur / groupe / sous-groupe, limites, nombre de pièces, niveau.
+    Sortie : une ligne par groupe : n, cpk, cpk_low, cpk_high, verdict ; ordre des groupes.
+    """
+    rows = []
+    for key, g in df.groupby(group_col, sort=True):
+        part = g if n_pieces is None else g.head(n_pieces)
+        cap = capability(part[value_col], part[subgroup_col], low, high)
+        lo, hi = cpk_ci(cap["cpk"], cap["n"], level)
+        rows.append({group_col: key, "n": cap["n"], "cpk": cap["cpk"], "cpk_low": lo,
+                     "cpk_high": hi, "verdict": capability_verdict_ci(lo, hi)})
+    return pd.DataFrame(rows)

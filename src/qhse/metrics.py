@@ -435,3 +435,46 @@ def t_vs_normal_density(grid: Sequence[float], n: int) -> pd.DataFrame:
         raise ValueError("n doit être ≥ 2")
     x = np.asarray(grid, dtype=float)
     return pd.DataFrame({"x": x, "student": student.pdf(x, n - 1), "normal": norm.pdf(x)})
+
+
+def proportion_ci(count: float, total: float, level: float = 0.95) -> dict[str, float]:
+    """Intervalle de confiance d'une proportion (taux de rebut…), méthode de Wilson.
+
+    Pourquoi Wilson : la formule « simple » p ± z·√(p(1 − p)/n) se trompe quand p est petit
+    (rebut de 1 %) ou n faible : elle peut même descendre sous 0. Wilson reste dans [0, 1] et
+    tient sa promesse de couverture.
+
+    Formule : centre = (p + z²/2n) / (1 + z²/n) ;
+              demi-largeur = z · √(p(1 − p)/n + z²/4n²) / (1 + z²/n).
+    Hypothèse : pièces indépendantes. Les pièces d'une même équipe ne le sont pas tout à
+    fait (même outil, même matière) : la fourchette réelle est un peu plus large.
+
+    Entrée : nombre de pièces mauvaises, nombre de pièces, niveau.
+    Sortie : {"p", "low", "high"} en proportions (0–1) ; NaN si total = 0.
+    Exemple : proportion_ci(17, 1000) -> p 0,017, de 0,0106 à 0,0271.
+    """
+    if total <= 0:
+        nan = float("nan")
+        return {"p": nan, "low": nan, "high": nan}
+    if not 0 <= count <= total:
+        raise ValueError("count doit être entre 0 et total")
+    z = critical_value(level, 2, "z")
+    p = count / total
+    denom = 1 + z**2 / total
+    center = (p + z**2 / (2 * total)) / denom
+    half = z * np.sqrt(p * (1 - p) / total + z**2 / (4 * total**2)) / denom
+    return {"p": float(p), "low": float(max(0.0, center - half)),
+            "high": float(min(1.0, center + half))}
+
+
+def scrap_ci_by_post(daily: pd.DataFrame, level: float = 0.95) -> pd.DataFrame:
+    """Taux de rebut de chaque poste sur la période donnée, avec sa fourchette (Wilson).
+
+    Entrée : daily_scrap(…) déjà filtré sur la période (et les postes) voulus, niveau.
+    Sortie : DataFrame indexé par poste : scrap, produced, pct, low_pct, high_pct (en %).
+    Exemple : scrap_ci_by_post(daily[janvier]) -> M12 : 1,71 % (1,58 à 1,85).
+    """
+    totals = daily.groupby(level="workstation_id")[["scrap", "produced"]].sum()
+    rows = {post: proportion_ci(r.scrap, r.produced, level) for post, r in totals.iterrows()}
+    ci = pd.DataFrame(rows).T
+    return totals.assign(pct=100 * ci["p"], low_pct=100 * ci["low"], high_pct=100 * ci["high"])

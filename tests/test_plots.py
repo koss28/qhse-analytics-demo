@@ -165,3 +165,15 @@ def test_interval_chart():
     assert fig.layout.annotations[0].text == "μ"
     all_hit = plots.interval_chart([0.0], [-1.0], [1.0], [True], 0.0)
     assert len(all_hit.data) == 2  # pas de trace vide « la manque »
+
+
+
+def test_ci_ranking():
+    fig = plots.ci_ranking(["M01", "M12"], [0.9, 1.7], [0.8, 1.6], [1.0, 1.8], "%",
+                           highlight=["M12"])
+    lines = [t for t in fig.data if t.mode == "lines"]
+    assert [t.line.color for t in lines] == [plots.MUTED, plots.PRIMARY]
+    assert list(lines[1].x) == [1.6, 1.8]
+    assert list(fig.layout.yaxis.categoryarray) == ["M12", "M01"]  # le premier en haut
+    plain = plots.ci_ranking(["a"], [1.0], [0.5], [1.5])
+    assert plain.data[0].line.color == plots.PRIMARY

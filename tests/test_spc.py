@@ -18,10 +18,13 @@ from qhse.spc import (
     alert_lead_times,
     arl_limits_only,
     capability,
+    capability_ci_table,
     capability_indices,
     capability_table,
     capability_verdict,
+    capability_verdict_ci,
     control_rules,
+    cpk_ci,
     diagnose,
     means_dispersion,
     means_dispersion_table,
@@ -411,3 +414,44 @@ def test_alert_lead_times_no_alert_and_no_event():
     assert others == 0
     empty, others = alert_lead_times(times, pd.Series([True] * 3), [])
     assert empty.empty and others == 3
+
+
+# --- Fourchette du Cpk (chapitre 6) ------------------------------------------------------------
+
+
+def test_cpk_ci_bissell():
+    low, high = cpk_ci(1.33, 25)
+    assert (low, high) == pytest.approx((0.932, 1.728), abs=1e-3)
+    low125, high125 = cpk_ci(1.33, 125)
+    assert high125 - low125 < high - low  # plus de pièces : fourchette plus étroite
+    with pytest.raises(ValueError):
+        cpk_ci(1.0, 1)
+
+
+def test_cpk_ci_coverage():
+    # machine centrée, Cpk vrai = 4/3 (limites à ± 4σ) ; études de 50 pièces
+    rng = np.random.default_rng(42)
+    hits = 0
+    for _ in range(2000):
+        x = rng.normal(0, 1, 50)
+        est = min(4 - x.mean(), x.mean() + 4) / (3 * x.std(ddof=1))
+        lo, hi = cpk_ci(est, 50)
+        hits += lo <= 4 / 3 <= hi
+    assert hits / 2000 == pytest.approx(0.95, abs=0.025)
+
+
+def test_capability_verdict_ci():
+    assert capability_verdict_ci(1.40, 1.80) == "capable"
+    assert capability_verdict_ci(0.90, 1.20) == "non capable"
+    assert capability_verdict_ci(1.10, 1.60) == "indécis"
+
+
+def test_capability_ci_table_first_pieces():
+    rng = np.random.default_rng(42)
+    values = pd.Series(rng.normal(0, 0.2, 200))
+    df = pd.DataFrame({"x": values, "m": "A", "g": np.repeat(np.arange(40), 5)})
+    short = capability_ci_table(df, "x", "m", "g", -1, 1, n_pieces=25).iloc[0]
+    full = capability_ci_table(df, "x", "m", "g", -1, 1).iloc[0]
+    assert short["n"] == 25 and full["n"] == 200
+    assert (short["cpk_high"] - short["cpk_low"]) > (full["cpk_high"] - full["cpk_low"])
+    assert full["verdict"] == "capable"  # σ 0,2 : Cpk ≈ 1,67

@@ -20,6 +20,8 @@ from qhse.metrics import (
     mean_ci_table,
     out_of_tolerance_pct,
     partial_correlation,
+    proportion_ci,
+    scrap_ci_by_post,
     scrap_rate_pct,
     skewness,
     summary_stats,
@@ -268,3 +270,34 @@ def test_t_vs_normal_density():
     assert d.loc[1, "student"] > d.loc[1, "normal"]  # bords plus épais
     with pytest.raises(ValueError):
         t_vs_normal_density([0.0], 1)
+
+
+
+def test_proportion_ci_wilson():
+    ci = proportion_ci(17, 1000)
+    assert ci["p"] == 0.017
+    assert (ci["low"], ci["high"]) == pytest.approx((0.01064, 0.02706), abs=1e-4)
+    zero = proportion_ci(0, 50)
+    assert zero["low"] == pytest.approx(0.0, abs=1e-12)
+    assert zero["high"] > 0.05  # 0 sur 50 : jusqu'à ~7 % possible
+    assert math.isnan(proportion_ci(0, 0)["p"])
+    with pytest.raises(ValueError):
+        proportion_ci(5, 4)
+
+
+def test_proportion_ci_coverage():
+    rng = np.random.default_rng(42)
+    counts = rng.binomial(400, 0.01, 20_000)  # rebut 1 %, 400 pièces
+    hits = [proportion_ci(k, 400)["low"] <= 0.01 <= proportion_ci(k, 400)["high"]
+            for k in counts]
+    assert np.mean(hits) == pytest.approx(0.95, abs=0.02)
+
+
+def test_scrap_ci_by_post():
+    index = pd.MultiIndex.from_tuples([("M01", "d1"), ("M01", "d2"), ("M12", "d1")],
+                                      names=["workstation_id", "date"])
+    daily = pd.DataFrame({"produced": [500, 500, 1000], "scrap": [5, 5, 20]}, index=index)
+    table = scrap_ci_by_post(daily)
+    assert list(table.index) == ["M01", "M12"]
+    assert table.loc["M01", "pct"] == pytest.approx(1.0)
+    assert table.loc["M12", "low_pct"] < 2.0 < table.loc["M12", "high_pct"]

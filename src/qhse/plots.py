@@ -513,3 +513,39 @@ def interval_chart(
     fig = style_figure(fig, x_title, y_title, height, legend=True)
     add_center(fig, reference, reference_label, axis="y")
     return fig
+
+
+def ci_ranking(
+    labels: Sequence[str],
+    centers: Sequence[float],
+    lows: Sequence[float],
+    highs: Sequence[float],
+    x_title: str = "",
+    highlight: Sequence[str] | None = None,
+    height: int | None = None,
+) -> go.Figure:
+    """Une ligne par catégorie : la valeur (point) et sa fourchette (trait), dans l'ordre donné.
+
+    Règles : sans `highlight`, tout en PRIMARY ; avec, les catégories citées en PRIMARY et les
+    autres en MUTED (la couleur désigne ce dont parle la phrase) ; le premier en haut ;
+    28 px par ligne ; infobulle « valeur (bas à haut) ».
+
+    Exemple : ci_ranking(postes, taux, bas, haut, "rebut (%)", highlight=["M12"])
+    """
+    labels = list(labels)
+    centers, lows, highs = (np.asarray(v, dtype=float) for v in (centers, lows, highs))
+    marked = set(labels) if highlight is None else set(highlight)
+    fig = go.Figure()
+    for label, c, lo, hi in zip(labels, centers, lows, highs):
+        color = PRIMARY if label in marked else MUTED
+        fig.add_trace(go.Scatter(
+            x=[lo, hi], y=[label, label], mode="lines", showlegend=False,
+            line=dict(color=color, width=4), hoverinfo="skip"))
+        fig.add_trace(go.Scatter(
+            x=[c], y=[label], mode="markers", showlegend=False,
+            marker=dict(size=10, color=color, line=dict(color=SURFACE, width=2)),
+            hovertemplate=f"{label} : {_fr(c, 2)} ({_fr(lo, 2)} à {_fr(hi, 2)})<extra></extra>"))
+    fig = style_figure(fig, x_title, "", height or max(180, 28 * len(labels) + 60), legend=False)
+    fig.update_yaxes(showgrid=False, categoryorder="array", categoryarray=labels[::-1])
+    fig.update_xaxes(showgrid=True, gridcolor=GRID)
+    return fig
