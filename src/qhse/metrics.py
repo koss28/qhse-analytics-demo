@@ -848,3 +848,98 @@ def seniority_period(dates: pd.Series, hire_date: str | pd.Timestamp,
     labels = [f"semaines {lo + 1}–{hi}" for lo, hi in zip(bounds[:-2], bounds[1:-1])]
     labels.append(f"après {edges_weeks[-1]} semaines")
     return pd.cut(weeks.where(weeks >= 1), bounds, labels=labels)
+
+
+
+# --- Événements rares : loi de Poisson (chapitre 9) -------------------------------------------
+
+
+def poisson_probabilities(lam: float, k_max: int) -> pd.DataFrame:
+    """Loi de Poisson : P(exactement k événements) et au moins k, pour k = 0…k_max.
+
+    Idée : des événements rares et indépendants (accidents, pannes) arrivent en moyenne λ fois
+    par période ; le nombre observé dans UNE période varie beaucoup autour de λ.
+    Formule : P(X = k) = e^(−λ) λ^k / k!  ;  P(X ≥ k) = 1 − P(X ≤ k − 1).
+
+    Entrée : λ > 0 (moyenne par période), plus grand k affiché.
+    Sortie : DataFrame [k, p, p_at_least].
+    Exemple : λ = 1,5 -> P(X = 3) ≈ 12,6 %, P(X ≥ 3) ≈ 19,1 %.
+    """
+    from scipy.stats import poisson
+
+    if lam <= 0:
+        raise ValueError("λ doit être > 0")
+    k = np.arange(k_max + 1)
+    return pd.DataFrame({"k": k, "p": poisson.pmf(k, lam), "p_at_least": poisson.sf(k - 1, lam)})
+
+
+def poisson_alert_threshold(lam: float, risk: float = 0.01) -> int:
+    """Seuil d'alerte : le plus petit nombre k tel que P(X ≥ k) < risk si le taux n'a pas changé.
+
+    Lecture : « k événements ou plus dans la période, c'est trop rare pour être de la
+    malchance (moins de `risk` de chances) : on cherche une cause ». Pour λ petit, ce seuil
+    exact remplace la limite λ + 3√λ des cartes c, qui suppose une loi en cloche.
+    Entrée : λ > 0, risque de fausse alerte accepté par période (0,01 = 1 %).
+    Sortie : seuil entier.
+    Exemple : poisson_alert_threshold(1.5) -> 6 (P(X ≥ 6) ≈ 0,4 %, P(X ≥ 5) ≈ 1,9 %).
+    """
+    from scipy.stats import poisson
+
+    if lam <= 0 or not 0 < risk < 1:
+        raise ValueError("λ > 0 et 0 < risk < 1")
+    # P(X ≥ k) = sf(k − 1) ; isf donne le plus petit m tel que sf(m) ≤ risk
+    k = int(poisson.isf(risk, lam)) + 1
+    while poisson.sf(k - 2, lam) < risk:  # sécurité : descendre si k − 1 suffit déjà
+        k -= 1
+    return k
+
+
+def poisson_ci(count: int, exposure: float = 1.0, level: float = 0.95) -> dict[str, float]:
+    """Intervalle de confiance EXACT d'une fréquence (événements par unité d'exposition).
+
+    Méthode de Garwood (via la loi du χ²) : bornes du vrai nombre moyen λ compatibles avec
+    `count` événements observés, puis division par l'exposition (mois, heures travaillées…).
+      bas  = χ²(α/2 ; 2k) / 2      (0 si k = 0)
+      haut = χ²(1 − α/2 ; 2k + 2) / 2
+    Exacte : fiable même pour 0, 1, 2 événements, là où « k ± 2√k » donne des absurdités.
+
+    Entrée : nombre d'événements k ≥ 0, exposition > 0, niveau.
+    Sortie : {"rate", "low", "high"} par unité d'exposition.
+    Exemple : poisson_ci(3) -> 3 par mois, de 0,62 à 8,77 ; poisson_ci(36, 12) -> 3, de 2,10 à 4,15.
+    """
+    from scipy.stats import chi2
+
+    if count < 0 or exposure <= 0:
+        raise ValueError("count ≥ 0 et exposure > 0")
+    alpha = 1 - level
+    low = chi2.ppf(alpha / 2, 2 * count) / 2 if count > 0 else 0.0
+    high = chi2.ppf(1 - alpha / 2, 2 * count + 2) / 2
+    return {"rate": count / exposure, "low": float(low / exposure),
+            "high": float(high / exposure)}
+
+
+def poisson_rate_test(count_a: int, exposure_a: float, count_b: int,
+                      exposure_b: float) -> dict[str, float]:
+    """Compare deux fréquences d'événements rares : A (avant) et B (après). Test exact.
+
+    Idée (test binomial conditionnel) : si le vrai taux est le même, chacun des k_A + k_B
+    événements tombe dans B avec la probabilité T_B / (T_A + T_B) (la part du temps passée
+    en B), comme une pièce qu'on lance. On teste si la part observée s'en écarte trop.
+    Plus juste que « les deux fourchettes se chevauchent-elles ? », qui rate des écarts réels.
+
+    Entrée : événements et exposition (mois, heures…) de A, puis de B.
+    Sortie : {"rate_a", "rate_b", "ratio" (B / A ; inf si A = 0 ; nan si aucun événement),
+              "p_value"}.
+    Exemple : poisson_rate_test(18, 12, 36, 12) -> 1,5 contre 3 par mois, ratio 2, p ≈ 0,02.
+    """
+    from scipy.stats import binomtest
+
+    if min(count_a, count_b) < 0 or min(exposure_a, exposure_b) <= 0:
+        raise ValueError("comptages ≥ 0 et expositions > 0")
+    rate_a, rate_b = count_a / exposure_a, count_b / exposure_b
+    total = count_a + count_b
+    p = 1.0 if total == 0 else binomtest(count_b, total, exposure_b / (exposure_a + exposure_b)
+                                         ).pvalue
+    return {"rate_a": rate_a, "rate_b": rate_b,
+            "ratio": rate_b / rate_a if rate_a > 0 else float("inf" if rate_b > 0 else "nan"),
+            "p_value": float(p)}

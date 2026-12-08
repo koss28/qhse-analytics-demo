@@ -340,3 +340,27 @@ def simulate_proportion_detection_rate(n: int, p_a: float, p_b: float, alpha: fl
     with np.errstate(divide="ignore", invalid="ignore"):
         stat = np.where(variance > 0, (b - a) ** 2 / variance, 0.0)
     return float(100 * np.mean(chi2.sf(stat, 1) < alpha))
+
+
+
+# --- Chapitre 9 : événements rares ------------------------------------------------------------
+
+
+def simulate_event_counts(periods: int, lam: float, change_at: int | None = None,
+                          lam_after: float | None = None, seed: int = 42) -> np.ndarray:
+    """Nombre d'événements rares (accidents, pannes) par période : loi de Poisson.
+
+    Règles : en moyenne λ événements par période, indépendants ; à partir de la période
+    change_at (si donnée), la moyenne devient lam_after (une vraie dégradation ou amélioration).
+    Entrée : nombre de périodes (mois), λ, indice du changement, λ après, graine.
+    Sortie : tableau d'entiers (periods,).
+    Exemple : simulate_event_counts(24, 1.5) -> 24 mois autour de 1,5 accident, de 0 à 4 ou 5.
+    """
+    if lam < 0 or (lam_after is not None and lam_after < 0):
+        raise ValueError("λ doit être ≥ 0")
+    rates = np.full(periods, float(lam))
+    if change_at is not None:
+        if not 0 <= change_at <= periods:
+            raise ValueError("change_at doit être entre 0 et periods")
+        rates[change_at:] = lam if lam_after is None else lam_after
+    return np.random.default_rng(seed).poisson(rates)

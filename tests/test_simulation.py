@@ -12,6 +12,7 @@ from qhse.simulation import (
     simulate_correlated,
     simulate_defectives,
     simulate_detection_rate,
+    simulate_event_counts,
     simulate_normal,
     simulate_null_p_values,
     simulate_process_change,
@@ -225,3 +226,15 @@ def test_simulate_proportion_detection_rate():
     n = pieces_needed_two_proportions(0.01, 0.02)
     assert simulate_proportion_detection_rate(n, 0.01, 0.02) == pytest.approx(80, abs=4)
     assert simulate_proportion_detection_rate(10, 0.0, 0.0) == 0.0  # aucune pièce mauvaise
+
+
+def test_simulate_event_counts():
+    counts = simulate_event_counts(20_000, 1.5)
+    assert counts.mean() == pytest.approx(1.5, abs=0.05)
+    assert counts.var() == pytest.approx(1.5, abs=0.1)  # Poisson : variance = moyenne
+    changed = simulate_event_counts(20_000, 1.0, change_at=10_000, lam_after=3.0)
+    assert changed[:10_000].mean() == pytest.approx(1.0, abs=0.05)
+    assert changed[10_000:].mean() == pytest.approx(3.0, abs=0.1)
+    assert np.array_equal(simulate_event_counts(24, 1.5), simulate_event_counts(24, 1.5))
+    with pytest.raises(ValueError):
+        simulate_event_counts(24, 1.0, change_at=30, lam_after=2.0)

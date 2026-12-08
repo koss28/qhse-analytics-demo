@@ -30,6 +30,10 @@ from qhse.metrics import (
     permutation_differences,
     permutation_p_value,
     pieces_needed_two_proportions,
+    poisson_alert_threshold,
+    poisson_ci,
+    poisson_probabilities,
+    poisson_rate_test,
     proportion_ci,
     scrap_by_group,
     scrap_ci_by_post,
@@ -503,3 +507,49 @@ def test_seniority_period():
     assert pd.isna(labels[0])  # avant l'embauche
     assert list(labels[1:]) == ["semaines 1–4", "semaines 1–4", "semaines 5–8",
                                 "après 26 semaines"]
+
+
+def test_poisson_probabilities():
+    table = poisson_probabilities(1.5, 6)
+    assert list(table["k"]) == list(range(7))
+    assert table.loc[3, "p"] == pytest.approx(0.1255, abs=1e-4)
+    assert table.loc[3, "p_at_least"] == pytest.approx(0.1912, abs=1e-4)
+    assert table.loc[0, "p_at_least"] == pytest.approx(1.0)
+    with pytest.raises(ValueError):
+        poisson_probabilities(0, 5)
+
+
+def test_poisson_alert_threshold():
+    from scipy.stats import poisson
+
+    for lam in (0.5, 1.0, 1.5, 3.0, 5.0):
+        k = poisson_alert_threshold(lam, 0.01)
+        assert poisson.sf(k - 1, lam) < 0.01 <= poisson.sf(k - 2, lam)  # le plus petit k
+    assert poisson_alert_threshold(1.5) == 6
+
+
+def test_poisson_ci():
+    one = poisson_ci(3)
+    assert (one["low"], one["high"]) == (pytest.approx(0.619, abs=1e-3),
+                                         pytest.approx(8.767, abs=1e-3))
+    year = poisson_ci(36, 12)
+    assert year["rate"] == 3.0 and year["high"] - year["low"] < one["high"] - one["low"]
+    zero = poisson_ci(0)
+    assert zero["low"] == 0.0 and zero["high"] == pytest.approx(3.689, abs=1e-3)
+
+
+def test_poisson_ci_coverage():
+    # sur beaucoup de tirages, la fourchette à 95 % contient le vrai λ au moins 95 fois sur 100
+    counts = np.random.default_rng(42).poisson(2.0, 2000)
+    hits = [poisson_ci(int(k))["low"] <= 2.0 <= poisson_ci(int(k))["high"] for k in counts]
+    assert np.mean(hits) >= 0.95
+
+
+def test_poisson_rate_test():
+    r = poisson_rate_test(18, 12, 36, 12)
+    assert (r["rate_a"], r["rate_b"], r["ratio"]) == (1.5, 3.0, 2.0)
+    assert r["p_value"] == pytest.approx(0.0198, abs=1e-3)
+    assert poisson_rate_test(10, 12, 10, 12)["p_value"] == pytest.approx(1.0)
+    assert poisson_rate_test(0, 1, 0, 1)["p_value"] == 1.0
+    # expositions différentes : 10 en 1 an contre 10 en 2 ans, c'est deux fois moins souvent
+    assert poisson_rate_test(10, 1, 10, 2)["ratio"] == 0.5
