@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from qhse.simulation import simulate_normal
+from qhse.metrics import skewness
+from qhse.simulation import SHAPES, simulate_normal, simulate_shape, simulate_subgroups
 
 
 def test_simulate_normal_reproducible():
@@ -24,3 +25,48 @@ def test_simulate_normal_invalid():
         simulate_normal(0, 0, 1)
     with pytest.raises(ValueError):
         simulate_normal(10, 0, -1)
+
+
+# --- Chapitre 3 : formes et sous-groupes ----------------------------------------------------
+
+
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_simulate_shape_same_mean_and_sigma_for_every_shape(shape):
+    x = simulate_shape(200_000, shape, 5.0, 3.0)
+    assert x.mean() == pytest.approx(5.0, abs=0.03)
+    assert x.std(ddof=1) == pytest.approx(3.0, abs=0.03)
+
+
+def test_simulate_shape_forms():
+    normal = simulate_shape(100_000, "normale")
+    skewed = simulate_shape(100_000, "asymetrique")
+    flat = simulate_shape(100_000, "uniforme")
+    assert skewness(normal) == pytest.approx(0.0, abs=0.05)
+    assert skewness(skewed) == pytest.approx(np.sqrt(2), abs=0.1)  # gamma k = 2
+    assert skewed.min() >= -np.sqrt(2)  # jamais sous −1,41σ (« jamais sous 0 »)
+    assert np.all(np.abs(flat) <= np.sqrt(3))  # uniforme bornée
+
+
+def test_simulate_shape_invalid_and_reproducible():
+    with pytest.raises(ValueError, match="forme inconnue"):
+        simulate_shape(10, "carree")
+    with pytest.raises(ValueError):
+        simulate_shape(10, "normale", 0.0, -1.0)
+    assert np.array_equal(simulate_shape(10, "uniforme", seed=7),
+                          simulate_shape(10, "uniforme", seed=7))
+
+
+def test_simulate_subgroups_shape_and_sigma_of_means():
+    groups = simulate_subgroups(20_000, 5, "asymetrique", 0.0, 3.0)
+    assert groups.shape == (20_000, 5)
+    means = groups.mean(axis=1)
+    assert means.std(ddof=1) == pytest.approx(3.0 / np.sqrt(5), rel=0.03)  # σ/√n
+    # Théorème central limite : les moyennes sont moins asymétriques que les pièces (÷ √n)
+    assert skewness(means) == pytest.approx(np.sqrt(2) / np.sqrt(5), abs=0.1)
+
+
+def test_simulate_subgroups_invalid():
+    with pytest.raises(ValueError):
+        simulate_subgroups(0, 5)
+    with pytest.raises(ValueError):
+        simulate_subgroups(10, 0)

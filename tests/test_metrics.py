@@ -11,6 +11,7 @@ from qhse.metrics import (
     group_dispersion,
     out_of_tolerance_pct,
     scrap_rate_pct,
+    skewness,
     summary_stats,
 )
 
@@ -81,3 +82,24 @@ def test_scrap_rate_pct_matches_sql_query(one_year_db, one_year_tables):
     assert not rate.index.str.startswith("C").any()
     for ws, value in sql.items():
         assert rate[ws] == pytest.approx(value, abs=1e-3)
+
+
+# --- Asymétrie (chapitre 3) ---------------------------------------------------------------
+
+
+def test_skewness_symmetric_and_right_tail():
+    assert skewness([1, 2, 3]) == pytest.approx(0.0)
+    assert skewness([0, 0, 0, 10]) == pytest.approx(2 / math.sqrt(3))  # 1,15
+    assert skewness([0, 0, 0, -10]) == pytest.approx(-2 / math.sqrt(3))  # queue à gauche
+
+
+def test_skewness_large_samples():
+    rng = np.random.default_rng(42)
+    assert skewness(rng.normal(0, 1, 100_000)) == pytest.approx(0.0, abs=0.03)
+    assert skewness(rng.gamma(2.0, 1.0, 100_000)) == pytest.approx(math.sqrt(2), abs=0.05)
+
+
+def test_skewness_undefined():
+    assert math.isnan(skewness([1, 2]))
+    assert math.isnan(skewness([5, 5, 5]))
+    assert skewness([1, 2, 3, np.nan]) == pytest.approx(0.0)  # NaN ignorés

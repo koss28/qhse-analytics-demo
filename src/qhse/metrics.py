@@ -37,6 +37,31 @@ def summary_stats(values: Sequence[float] | np.ndarray) -> dict[str, float]:
     }
 
 
+def skewness(values: Sequence[float] | np.ndarray) -> float:
+    """Asymétrie (skewness) : la distribution penche-t-elle d'un côté ?
+
+    Idée : on fait la moyenne des écarts à la moyenne AU CUBE, en unités de σ. Le cube garde
+    le signe et grossit les grands écarts : une longue queue à droite donne un nombre positif,
+    à gauche un nombre négatif ; une cloche symétrique donne ≈ 0.
+
+    Formule simple (sans correction de petit échantillon) : g1 = moyenne(((x − x̄) / s)³),
+    s = écart-type avec diviseur n. Repères : |g1| < 0,5 ≈ symétrique ; loi gamma k = 2 ≈ 1,41.
+
+    Règles : NaN ignorés ; moins de 3 valeurs ou toutes égales -> NaN.
+    Entrée : valeurs.
+    Sortie : g1 (sans unité).
+    Exemple : skewness([1, 2, 3]) -> 0.0 ; skewness([0, 0, 0, 10]) -> 1.15
+    """
+    x = np.asarray(values, dtype=float)
+    x = x[~np.isnan(x)]
+    if len(x) < 3:
+        return float("nan")
+    s = x.std(ddof=0)
+    if s == 0:
+        return float("nan")
+    return float(np.mean(((x - x.mean()) / s) ** 3))
+
+
 def out_of_tolerance_pct(
     values: Sequence[float] | np.ndarray,
     low: float | None,

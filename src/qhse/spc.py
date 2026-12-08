@@ -1,6 +1,7 @@
 """Maîtrise statistique des procédés (MSP / SPC) : capabilité, puis cartes de contrôle.
 
-Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk (ce module). Chapitre 4 : cartes X̄/R (à venir).
+Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk. Chapitre 3 : dispersion des moyennes (σ/√n).
+Chapitre 4 : cartes X̄/R (à venir).
 
 Conventions retenues dans le guide (usages courants de l'industrie, pas des paramètres du
 modèle de données) : un poste est « capable » si Cpk ≥ 1,33 ; en dessous de 1,0, il produit
@@ -9,6 +10,7 @@ forcément du rebut, même parfaitement réglé.
 
 import math
 
+import numpy as np
 import pandas as pd
 
 CPK_TARGET = 1.33   # exigence client courante (automobile, micromécanique)
@@ -153,3 +155,29 @@ def capability_table(df: pd.DataFrame, value_col: str, group_cols: list[str],
                      "action": diagnose(cap["cp"], cap["cpk"]),
                      "stable": bool(cap["pp"] >= STABILITY_RATIO * cap["cp"])})
     return pd.DataFrame(rows).sort_values("cpk").reset_index(drop=True)
+
+
+# --- Échantillonnage (chapitre 3) ---------------------------------------------------------
+
+
+def sigma_of_means(sigma: float | np.ndarray, n: int | np.ndarray) -> float | np.ndarray:
+    """Écart-type des MOYENNES de n pièces : σ / √n (« erreur type », standard error).
+
+    Idée : dans la moyenne de n pièces, les écarts au-dessus et au-dessous se compensent en
+    partie. La moyenne bouge donc moins qu'une pièce seule, mais pas n fois moins : √n fois
+    moins. Pour diviser la dispersion par 2, il faut 4 fois plus de pièces.
+
+    Règles : pièces indépendantes, venant de la même machine stable (même moyenne, même σ) ;
+    vrai quelle que soit la forme de la distribution des pièces.
+
+    Entrée : σ des pièces (≥ 0), taille du sous-groupe n ≥ 1 (nombres ou tableaux numpy).
+    Sortie : σ des moyennes, même type que l'entrée.
+    Exemple : sigma_of_means(3.0, 9) -> 1.0 ; sigma_of_means(3.0, 5) -> 1.342
+    """
+    n = np.asarray(n, dtype=float)
+    if np.any(n < 1):
+        raise ValueError("n doit être ≥ 1")
+    if np.any(np.asarray(sigma) < 0):
+        raise ValueError("sigma doit être ≥ 0")
+    result = np.asarray(sigma, dtype=float) / np.sqrt(n)
+    return float(result) if result.ndim == 0 else result

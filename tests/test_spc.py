@@ -14,6 +14,7 @@ from qhse.spc import (
     capability_table,
     capability_verdict,
     diagnose,
+    sigma_of_means,
     within_subgroup_sigma,
 )
 
@@ -137,3 +138,24 @@ def test_capability_table_two_group_columns():
                        "sg": groups})
     table = capability_table(df, "x", ["m", "piece"], "sg", -1, 1)
     assert sorted(table["piece"]) == ["P1", "P2"] and set(table["m"]) == {"A"}
+
+
+# --- Échantillonnage (chapitre 3) ---------------------------------------------------------
+
+
+def test_sigma_of_means():
+    assert sigma_of_means(3.0, 9) == pytest.approx(1.0)
+    assert sigma_of_means(3.0, 1) == 3.0  # n = 1 : la moyenne est la pièce
+    assert isinstance(sigma_of_means(3.0, 5), float)
+    np.testing.assert_allclose(sigma_of_means(1.0, np.array([1, 4, 25])), [1.0, 0.5, 0.2])
+
+
+def test_sigma_of_means_four_times_more_pieces_halves_sigma():
+    assert sigma_of_means(2.0, 20) == pytest.approx(sigma_of_means(2.0, 5) / 2)
+
+
+def test_sigma_of_means_invalid():
+    with pytest.raises(ValueError):
+        sigma_of_means(1.0, 0)
+    with pytest.raises(ValueError):
+        sigma_of_means(-1.0, 5)
