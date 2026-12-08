@@ -10,6 +10,7 @@ forcément du rebut, même parfaitement réglé.
 """
 
 import math
+from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -306,8 +307,8 @@ def xbar_r_limits(xbar_bar: float, r_bar: float, n: int) -> dict[str, float]:
             "r_lcl": D3[n] * r_bar, "r_ucl": D4[n] * r_bar}
 
 
-def xbar_r(values: pd.Series, subgroups: pd.Series,
-           reference: int | None = None) -> tuple[pd.DataFrame, dict[str, float]]:
+def xbar_r(values: pd.Series, subgroups: pd.Series, reference: int | None = None,
+           rules: bool = False) -> tuple[pd.DataFrame, dict[str, float]]:
     """Carte X̄/R : moyenne et étendue de chaque sous-groupe, limites, points hors limites.
 
     Étapes :
@@ -316,13 +317,17 @@ def xbar_r(values: pd.Series, subgroups: pd.Series,
          calcule x̿ et R̄, puis les limites (xbar_r_limits). Idée : on fixe les limites sur une
          période où la machine tourne normalement, puis on les GARDE pour surveiller la suite ;
          recalculer les limites avec les points anormaux les élargirait et cacherait le problème ;
-      C. chaque sous-groupe : hors limites sur la carte X̄ ? sur la carte R ?
+      C. chaque sous-groupe est-il signalé sur la carte X̄ ? sur la carte R ?
+         rules=False : seulement « point hors limites » ; rules=True : les 3 règles de
+         lecture (control_rules : hors limites, séries, tendances).
 
     Règles : n = taille la plus fréquente des sous-groupes (2 à 10) ; les sous-groupes d'une
     autre taille sont ignorés (les constantes dépendent de n).
 
-    Entrée : mesures, sous-groupe de chaque mesure (même index), taille de la référence.
-    Sortie : (sous-groupes : n, mean, range, xbar_out, r_out ; limites : xbar_r_limits + "n").
+    Entrée : mesures, sous-groupe de chaque mesure (même index), taille de la référence,
+             règles de séries (oui / non).
+    Sortie : (sous-groupes : n, mean, range, xbar_out, r_out = signalé ; limites :
+             xbar_r_limits + "n").
     Exemple : xbar_r(mesures["d1_pos"], mesures["report_id"], reference=20)
     """
     # A. résumé des sous-groupes, une seule taille n
@@ -334,9 +339,13 @@ def xbar_r(values: pd.Series, subgroups: pd.Series,
     if ref.empty:
         raise ValueError("période de référence vide")
     limits = xbar_r_limits(float(ref["mean"].mean()), float(ref["range"].mean()), n)
-    # C. points hors limites
-    stats["xbar_out"] = (stats["mean"] < limits["xbar_lcl"]) | (stats["mean"] > limits["xbar_ucl"])
-    stats["r_out"] = (stats["range"] < limits["r_lcl"]) | (stats["range"] > limits["r_ucl"])
+    # C. points signalés (la carte R aussi : 7 étendues de suite au-dessus de R̄ = la
+    #    dispersion a augmenté)
+    column = "alerte" if rules else "hors_limites"
+    stats["xbar_out"] = control_rules(stats["mean"], limits["xbar_center"], limits["xbar_lcl"],
+                                      limits["xbar_ucl"])[column].to_numpy()
+    stats["r_out"] = control_rules(stats["range"], limits["r_center"], limits["r_lcl"],
+                                   limits["r_ucl"])[column].to_numpy()
     return stats, {**limits, "n": n}
 
 
@@ -360,3 +369,163 @@ def xbar_r_signal(stats: pd.DataFrame) -> str:
     if stats["xbar_out"].any():
         return "centrage"
     return "stable"
+
+
+# --- Règles de lecture et vitesse de détection (chapitre 4) ------------------------------
+
+# Longueur des séries qui déclenchent une alerte (Pillet, règles AFNOR : 7 points ;
+# les règles Western Electric / Nelson utilisent 8 ou 9 points pour la même idée).
+RUN_RULE = 7
+RULES = {
+    "hors_limites": "point hors des limites de contrôle",
+    "serie": f"{RUN_RULE} points consécutifs du même côté du centre",
+    "tendance": f"{RUN_RULE} points consécutifs qui montent (ou qui descendent)",
+}
+
+
+def _rule_flags(x: np.ndarray, center: float, lcl: float, ucl: float,
+                run: int = RUN_RULE) -> dict[str, np.ndarray]:
+    """Les 3 règles sur un tableau 1D (une carte) ou 2D (une carte par ligne), axe = temps.
+
+    Un point est signalé par une règle de série si la série de `run` points qui FINIT sur lui
+    remplit la condition : l'alerte tombe au moment où la série est complète.
+    """
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    x = np.asarray(x, dtype=float)
+    flags = {"hors_limites": (x < lcl) | (x > ucl)}
+
+    def ending_runs(cond: np.ndarray, width: int) -> np.ndarray:
+        # cond[..., i] vrai pour `width` positions de suite finissant en i
+        out = np.zeros(x.shape, dtype=bool)
+        if cond.shape[-1] >= width:
+            out[..., x.shape[-1] - cond.shape[-1] + width - 1:] = (
+                sliding_window_view(cond, width, axis=-1).all(axis=-1))
+        return out
+
+    flags["serie"] = ending_runs(x > center, run) | ending_runs(x < center, run)
+    step = np.diff(x, axis=-1)  # 7 points qui montent = 6 hausses de suite
+    flags["tendance"] = ending_runs(step > 0, run - 1) | ending_runs(step < 0, run - 1)
+    return flags
+
+
+def control_rules(values: Sequence[float], center: float, lcl: float, ucl: float,
+                  run: int = RUN_RULE) -> pd.DataFrame:
+    """Applique les règles de lecture d'une carte de contrôle, point par point.
+
+    Règles (RULES) :
+      - hors_limites : le point sort de [LIC, LSC] -> changement net ;
+      - serie        : `run` points de suite du même côté du centre -> petit décalage de la
+                       moyenne (chaque point seul reste dans les limites, mais le hasard ne
+                       met pas 7 fois de suite le même côté : probabilité 2 × (1/2)^7 ≈ 1,6 %) ;
+      - tendance     : `run` points de suite qui montent (ou descendent) -> dérive (usure).
+    Un point exactement sur le centre casse une série.
+
+    Entrée : valeurs dans l'ordre du temps (moyennes x̄, étendues R, proportions p…), centre,
+             limites, longueur des séries.
+    Sortie : DataFrame (même ordre) : une colonne booléenne par règle + "alerte" (au moins une).
+    Exemple : control_rules([1, 1, 1, 1, 1, 1, 1], 0, -3, 3)["serie"] -> vrai au 7e point.
+    """
+    flags = _rule_flags(np.asarray(values, dtype=float), center, lcl, ucl, run)
+    table = pd.DataFrame(flags)
+    table["alerte"] = table[list(RULES)].any(axis=1)
+    return table
+
+
+def arl_limits_only(shift: float, n: int, k: float = 3.0) -> float:
+    """Nombre MOYEN de sous-groupes avant l'alerte « point hors limites » (ARL, average run length).
+
+    Idée : après un décalage de la moyenne de `shift` × σ (σ des pièces), la moyenne de n
+    pièces se décale de shift·√n écarts-types des moyennes (chapitre 3). Chaque point a une
+    probabilité p de sortir des limites ± k σ/√n ; en moyenne, il faut 1/p points pour en voir
+    un sortir (comme un dé : 1 chance sur 6 -> 6 lancers en moyenne).
+
+    Formule : p = Φ(−k − shift·√n) + 1 − Φ(k − shift·√n) ; ARL = 1 / p.
+    Repères (n = 5, k = 3) : pas de décalage -> 370 (une fausse alerte tous les 370 points) ;
+    1σ -> ≈ 4,5.
+
+    Entrée : décalage en σ des pièces (≥ 0), taille n ≥ 1, k.
+    Sortie : ARL (en sous-groupes).
+    Exemple : arl_limits_only(0, 5) -> 370.4
+    """
+    from scipy.stats import norm
+
+    delta = shift * math.sqrt(n)
+    p = norm.cdf(-k - delta) + norm.sf(k - delta)
+    return float(1 / p)
+
+
+def simulate_run_length(shift: float, n: int, rules: bool = True, runs: int = 2000,
+                        max_subgroups: int = 2000, seed: int = 42) -> np.ndarray:
+    """Combien de sous-groupes avant la première alerte ? Simulation de `runs` cartes.
+
+    Pourquoi simuler : avec les règles de séries, il n'y a pas de formule simple comme 1/p
+    (une alerte dépend des points précédents). On fait tourner beaucoup de cartes et on compte.
+
+    Étapes :
+      A. moyennes réduites (en σ/√n) après un décalage de shift·√n : loi normale ;
+      B. limites connues ± 3, centre 0 (on suppose la période de référence parfaite) ;
+      C. règles : seulement « hors limites » (rules=False) ou les 3 règles (RULES) ;
+      D. pour chaque carte, rang du premier point signalé (1 = le premier sous-groupe) ;
+         sans alerte dans max_subgroups, on compte max_subgroups (la moyenne est alors un
+         minimum).
+
+    Entrée : décalage en σ des pièces, taille n, règles, nombre de cartes, longueur max, graine.
+    Sortie : tableau de `runs` longueurs (sous-groupes avant l'alerte).
+    Exemple : simulate_run_length(1.0, 5, rules=False).mean() ≈ 4,5 (= arl_limits_only(1, 5))
+    """
+    rng = np.random.default_rng(seed)
+    # A. moyennes réduites
+    z = rng.standard_normal((runs, max_subgroups)) + shift * math.sqrt(n)
+    # B–C. règles
+    flags = _rule_flags(z, 0.0, -3.0, 3.0)
+    alert = flags["hors_limites"]
+    if rules:
+        alert = alert | flags["serie"] | flags["tendance"]
+    # D. premier point signalé
+    first = np.where(alert.any(axis=1), alert.argmax(axis=1) + 1, max_subgroups)
+    return first
+
+
+# --- Carte p : proportion de pièces mauvaises ---------------------------------------------
+
+
+def p_chart(defectives: Sequence[float], sizes: Sequence[float],
+            reference: int | None = None) -> tuple[pd.DataFrame, float]:
+    """Carte p : la proportion de pièces mauvaises de chaque sous-groupe (équipe), et ses limites.
+
+    Idée : comme la carte X̄, mais pour un comptage (bon / mauvais) au lieu d'une mesure.
+    La proportion d'une équipe varie par hasard autour de p̄, d'autant moins que l'équipe a
+    produit beaucoup de pièces (loi binomiale) : σ_p = √(p̄(1 − p̄) / n).
+
+    Étapes :
+      A. p de chaque équipe = pièces mauvaises / pièces produites ;
+      B. p̄ = total mauvaises / total produites sur la période de référence (les `reference`
+         premières équipes, toutes si None) ;
+      C. limites de CHAQUE équipe : p̄ ± 3 √(p̄(1 − p̄) / n), LIC tronquée à 0 (une proportion
+         n'est jamais négative) ; elles sont plus larges pour les petites équipes ;
+      D. hors limites ? (équipes sans production ignorées : p n'existe pas).
+
+    Entrée : pièces mauvaises et produites par équipe (ordre du temps), taille de la référence.
+    Sortie : (DataFrame : n, p, lcl, ucl, out ; p̄).
+    Exemple : 400 pièces par équipe, p̄ = 1 % -> limites 0 % à 2,49 %.
+    """
+    d = np.asarray(defectives, dtype=float)
+    size = np.asarray(sizes, dtype=float)
+    keep = size > 0
+    table = pd.DataFrame({"n": size, "p": np.where(keep, d / np.where(keep, size, 1), np.nan)})
+    table = table[keep].copy()
+    # B. p̄ sur la référence
+    ref_d, ref_n = d[keep], size[keep]
+    if reference is not None:
+        ref_d, ref_n = ref_d[:reference], ref_n[:reference]
+    if ref_n.sum() == 0:
+        raise ValueError("période de référence vide")
+    p_bar = float(ref_d.sum() / ref_n.sum())
+    # C. limites point par point
+    half = 3 * np.sqrt(p_bar * (1 - p_bar) / table["n"])
+    table["lcl"] = np.maximum(0.0, p_bar - half)
+    table["ucl"] = p_bar + half
+    # D. hors limites
+    table["out"] = (table["p"] < table["lcl"]) | (table["p"] > table["ucl"])
+    return table, p_bar

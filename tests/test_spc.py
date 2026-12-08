@@ -13,15 +13,21 @@ from qhse.spc import (
     D3,
     D4,
     MEANS_RATIO_ALERT,
+    RULES,
+    RUN_RULE,
+    arl_limits_only,
     capability,
     capability_indices,
     capability_table,
     capability_verdict,
+    control_rules,
     diagnose,
     means_dispersion,
     means_dispersion_table,
     means_zone,
+    p_chart,
     sigma_of_means,
+    simulate_run_length,
     subgroup_stats,
     within_subgroup_sigma,
     xbar_r,
@@ -285,3 +291,91 @@ def test_xbar_r_signal_reads_r_first():
     assert xbar_r_signal(base) == "centrage"
     assert xbar_r_signal(base.assign(r_out=[True, False])) == "dispersion"  # R d'abord
     assert xbar_r_signal(base.assign(xbar_out=False)) == "stable"
+
+
+# --- Règles de lecture, vitesse de détection, carte p --------------------------------------
+
+
+def test_control_rules_out_of_limits():
+    rules = control_rules([0, 4, -4, 3], 0, -3, 3)
+    assert list(rules["hors_limites"]) == [False, True, True, False]  # 3 = sur la limite : bon
+    assert list(rules.columns) == [*RULES, "alerte"]
+
+
+def test_control_rules_run_on_one_side():
+    assert RUN_RULE == 7
+    rules = control_rules([1] * 6 + [1, 1], 0, -3, 3)
+    assert list(rules["serie"]) == [False] * 6 + [True, True]  # alerte quand la série est complète
+    below = control_rules([-1] * 7, 0, -3, 3)
+    assert below["serie"].iloc[-1]
+    broken = control_rules([1, 1, 1, 0, 1, 1, 1], 0, -3, 3)  # un point sur le centre casse
+    assert not broken["serie"].any()
+
+
+def test_control_rules_trend():
+    up = control_rules([1, 2, 3, 4, 5, 6, 7], 10, -30, 30)
+    assert list(up["tendance"]) == [False] * 6 + [True]
+    down = control_rules([7, 6, 5, 4, 3, 2, 1], 0, -30, 30)
+    assert down["tendance"].iloc[-1]
+    flat = control_rules([1, 2, 3, 3, 4, 5, 6], 10, -30, 30)  # palier : pas de tendance
+    assert not flat["tendance"].any()
+    assert up["alerte"].iloc[-1]
+
+
+def test_control_rules_short_series():
+    assert not control_rules([1, 1, 1], 0, -3, 3)["alerte"].any()
+
+
+def test_xbar_r_with_rules_detects_small_shift():
+    # 7 équipes un peu au-dessus du centre : aucune hors limites, mais une série
+    rng = np.random.default_rng(42)
+    ref = rng.normal(0, 1, (20, 5))
+    small = rng.normal(0, 1, (7, 5)) * 0.2 + 0.6  # moyennes ≈ +0,6, bien dans les limites ± 1,3
+    values = pd.Series(np.vstack([ref, small]).ravel())
+    groups = pd.Series(np.repeat(np.arange(27), 5))
+    plain, _ = xbar_r(values, groups, reference=20)
+    with_rules, _ = xbar_r(values, groups, reference=20, rules=True)
+    assert not plain["xbar_out"].iloc[20:].any()
+    assert with_rules["xbar_out"].iloc[-1]
+
+
+def test_arl_limits_only():
+    assert arl_limits_only(0, 5) == pytest.approx(370.4, abs=0.1)  # 1 / 0,0027
+    assert arl_limits_only(1, 5) == pytest.approx(4.5, abs=0.1)
+    assert arl_limits_only(0.5, 5) > arl_limits_only(1, 5) > arl_limits_only(2, 5) >= 1
+
+
+def test_simulate_run_length_matches_theory_and_rules_are_faster():
+    plain = simulate_run_length(1.0, 5, rules=False, runs=4000, max_subgroups=200)
+    assert plain.mean() == pytest.approx(arl_limits_only(1.0, 5), rel=0.05)
+    assert plain.min() >= 1
+    small_plain = simulate_run_length(0.5, 5, rules=False, runs=1000, max_subgroups=1000)
+    small_rules = simulate_run_length(0.5, 5, rules=True, runs=1000, max_subgroups=1000)
+    assert small_rules.mean() < small_plain.mean() / 2  # petit décalage : règles bien plus rapides
+    calm = simulate_run_length(0.0, 5, rules=True, runs=1000, max_subgroups=1000)
+    assert calm.mean() < arl_limits_only(0, 5) / 2  # … mais plus de fausses alertes
+
+
+def test_simulate_run_length_reproducible_and_censored():
+    a = simulate_run_length(0.0, 5, rules=False, runs=50, max_subgroups=10, seed=1)
+    assert np.array_equal(a, simulate_run_length(0.0, 5, rules=False, runs=50,
+                                                 max_subgroups=10, seed=1))
+    assert a.max() <= 10  # sans alerte : on compte la longueur maximale
+
+
+def test_p_chart():
+    table, p_bar = p_chart([4, 4, 4, 20], [400, 400, 400, 400], reference=3)
+    assert p_bar == pytest.approx(0.01)
+    half = 3 * math.sqrt(0.01 * 0.99 / 400)
+    assert table["ucl"].iloc[0] == pytest.approx(0.01 + half)  # 2,49 %
+    assert table["lcl"].iloc[0] == 0.0  # tronquée à 0
+    assert list(table["out"]) == [False, False, False, True]
+
+
+def test_p_chart_variable_sizes_and_zero_production():
+    table, p_bar = p_chart([2, 10, 0], [100, 1000, 0])
+    assert len(table) == 2  # équipe sans production ignorée
+    assert p_bar == pytest.approx(12 / 1100)
+    assert table["ucl"].iloc[0] > table["ucl"].iloc[1]  # petite équipe : limites plus larges
+    with pytest.raises(ValueError):
+        p_chart([0], [0])

@@ -6,6 +6,7 @@ import pytest
 from qhse.metrics import skewness
 from qhse.simulation import (
     SHAPES,
+    simulate_defectives,
     simulate_normal,
     simulate_process_change,
     simulate_shape,
@@ -98,3 +99,17 @@ def test_simulate_process_change_no_change_and_invalid():
         simulate_process_change(10, 5, 11)
     with pytest.raises(ValueError):
         simulate_process_change(10, 5, 5, sigma_factor=0)
+
+
+
+def test_simulate_defectives():
+    d = simulate_defectives(4000, 400, 0.01, 2000, 0.025)
+    assert d.dtype.kind == "i"
+    assert d[:2000].mean() == pytest.approx(4.0, rel=0.05)  # 400 × 1 %
+    assert d[2000:].mean() == pytest.approx(10.0, rel=0.05)  # 400 × 2,5 %
+    assert np.array_equal(simulate_defectives(5, 10, 0.5, 2, 0.5, seed=3),
+                          simulate_defectives(5, 10, 0.5, 2, 0.5, seed=3))
+    with pytest.raises(ValueError):
+        simulate_defectives(5, 10, 1.5, 2, 0.1)
+    with pytest.raises(ValueError):
+        simulate_defectives(5, 10, 0.1, 6, 0.1)

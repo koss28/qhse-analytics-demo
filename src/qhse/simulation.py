@@ -139,3 +139,30 @@ def simulate_process_change(
     row_sigma = np.where(after, sigma * sigma_factor, sigma)[:, None]
     row_mean = np.where(after, mean + shift * sigma, mean)[:, None]
     return row_mean + row_sigma * z
+
+
+def simulate_defectives(
+    n_subgroups: int,
+    size: int,
+    p: float,
+    change_at: int,
+    p_after: float,
+    seed: int = 42,
+) -> np.ndarray:
+    """Pièces mauvaises par équipe : `size` pièces produites, chacune mauvaise avec probabilité p.
+
+    Règles : loi binomiale (chaque pièce est bonne ou mauvaise, indépendamment) ; la
+    probabilité passe de p à p_after à partir de l'équipe change_at (ex. nouvel outil,
+    nouvelle matière).
+
+    Entrée : nombre d'équipes, pièces par équipe, proportion avant / après (0 à 1), indice du
+             changement, graine.
+    Sortie : tableau d'entiers (n_subgroups,) : pièces mauvaises de chaque équipe.
+    Exemple : simulate_defectives(40, 400, 0.01, 25, 0.025) -> ~4 par équipe, puis ~10.
+    """
+    if not (0 <= p <= 1 and 0 <= p_after <= 1):
+        raise ValueError("p et p_after doivent être entre 0 et 1")
+    if not 0 <= change_at <= n_subgroups:
+        raise ValueError("change_at doit être entre 0 et n_subgroups")
+    probs = np.where(np.arange(n_subgroups) >= change_at, p_after, p)
+    return np.random.default_rng(seed).binomial(size, probs)
