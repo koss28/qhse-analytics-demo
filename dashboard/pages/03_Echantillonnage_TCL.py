@@ -3,6 +3,7 @@
 Question : pourquoi mesurer 5 pièces suffit-il à suivre une machine ?
 Calculs : qhse.simulation (sous-groupes de pièces), qhse.spc (σ des moyennes = σ/√n),
 qhse.metrics (écart-type, asymétrie), qhse.plots (graphiques).
+Données : autocontrôle du diamètre 1 (sous-groupe = les 5 pièces d'une équipe).
 """
 
 import numpy as np
@@ -10,13 +11,22 @@ import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_measurements
 from qhse import plots
-from qhse.metrics import skewness, summary_stats
+from qhse.metrics import out_of_tolerance_pct, skewness, summary_stats
 from qhse.simulation import SHAPES, simulate_subgroups
-from qhse.spc import sigma_of_means
+from qhse.spc import (
+    MEANS_RATIO_ALERT,
+    means_dispersion_table,
+    means_zone,
+    sigma_of_means,
+    subgroup_stats,
+)
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     page_setup,
@@ -31,6 +41,21 @@ SIGMA = 3.0          # σ des pièces simulées (µm), fixe : seule la taille n 
 N_SUBGROUPS = 500    # nombre d'équipes simulées (un sous-groupe par équipe)
 N_MAX = 25           # taille maximale du sous-groupe proposée par le curseur
 X_RANGE = (-12.0, 18.0)  # axe commun des deux panneaux (µm) : la queue asymétrique va à droite
+DEFAULT_MACHINE = "M01"  # machine stable : la formule σ/√5 s'y vérifie
+
+
+def _autocontrol() -> pd.DataFrame:
+    """Mesures de l'opérateur sur sa propre machine (le contrôleur mélange les machines)."""
+    m = load_measurements()
+    return m[m["measured_by_ws"] == m["origin_workstation_id"]]
+
+
+@st.cache_data(show_spinner=False)
+def machine_means_dispersion() -> pd.DataFrame:
+    """σ des moyennes observé / attendu pour chaque machine (diamètre 1, sous-groupe = équipe)."""
+    return means_dispersion_table(_autocontrol(), "d1_pos", "origin_workstation_id",
+                                  "report_id")
+
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
 chapter_header(CHAPTER)
@@ -148,8 +173,92 @@ st.markdown(
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : les sous-groupes de 5 pièces de l'autocontrôle de l'atelier, "
-        "la dispersion des moyennes comparée à σ/√5, et pourquoi les limites d'une carte X̄ "
-        "sont plus étroites que la tolérance.")
+st.markdown(
+    "Données : l'**autocontrôle** du diamètre 1 sur 12 machines pendant 2 ans. Un sous-groupe "
+    "= les **5 pièces** mesurées par l'opérateur pendant une équipe (environ 950 équipes par "
+    "machine). Les cotes sont en **position dans la tolérance** : −1 et +1 = limites, 0 = "
+    "nominal (comme aux chapitres 1 et 2)."
+)
+dispersion = machine_means_dispersion()
+machines = list(dispersion["origin_workstation_id"].sort_values())
+machine = st.selectbox("Machine", machines, index=machines.index(DEFAULT_MACHINE))
+row = dispersion.set_index("origin_workstation_id").loc[machine]
+
+# A. Pièces et moyennes de cette machine, avec tolérance et zone habituelle des moyennes
+data = _autocontrol()
+data = data[data["origin_workstation_id"] == machine]
+subgroups = subgroup_stats(data["d1_pos"], data["report_id"])
+zone_low, zone_high = means_zone(row["mean"], row["sigma_within"], int(row["n"]))
+fig = plots.histogram_panels(
+    {f"Pièces ({fr(len(data), 0)})": data["d1_pos"],
+     f"Moyennes de 5 pièces ({fr(len(subgroups), 0)} équipes)": subgroups["mean"]},
+    "position dans la tolérance (−1 = limite basse, +1 = limite haute)", (-1.25, 1.25), 0.025)
+plots.add_limits(fig, -1, 1)
+plots.add_limits(fig, zone_low, zone_high, kind="control")
+show_chart(fig)
+st.caption("LIC / LSC : zone habituelle des moyennes, x̄ ± 3 σ/√5 (99,7 % des moyennes d'une "
+           "machine stable). Tol. : limites de tolérance, pour les pièces.")
+
+cols = st.columns(4)
+cols[0].metric("σ intra (pièces)", fr(row["sigma_within"], 3),
+               help="Dispersion à l'intérieur d'une équipe, R̄ / d2 (chapitre 2)")
+cols[1].metric("σ des moyennes (observé)", fr(row["sigma_means"], 3))
+cols[2].metric("σ intra / √5 (attendu)", fr(row["sigma_means_expected"], 3))
+cols[3].metric("Rapport observé / attendu", fr(row["ratio"], 2),
+               help=f"≈ 1 : la moyenne ne bouge que par hasard ; > {fr(MEANS_RATIO_ALERT, 1)} : "
+                    "elle se déplace")
+outside = out_of_tolerance_pct(subgroups["mean"], zone_low, zone_high)
+st.markdown(
+    f"**{machine}.** La zone habituelle des moyennes va de {fr(zone_low, 2, sign=True)} à "
+    f"{fr(zone_high, 2, sign=True)} : elle occupe **{fr(100 * (zone_high - zone_low) / 2, 0)} %** "
+    "de la largeur de la tolérance. Une moyenne qui en sort signale un changement, bien avant "
+    f"que les pièces n'atteignent la tolérance. Ici, **{fr(outside, 1)} %** des moyennes sont "
+    "hors zone (environ 0,3 % attendus si la machine est stable)."
+)
+
+# B. Les 12 machines : leurs moyennes bougent-elles plus que le hasard ?
+st.markdown("##### Les 12 machines : la moyenne bouge-t-elle plus que le hasard ?")
+moving = dispersion[dispersion["moves"]]
+fig = plots.bar_ranking(list(dispersion["origin_workstation_id"]), list(dispersion["ratio"]),
+                        "σ des moyennes observé / attendu (σ intra / √5)",
+                        highlight=list(moving["origin_workstation_id"]))
+plots.add_center(fig, 1.0, "hasard seul")
+show_chart(fig)
+
+stable = dispersion[~dispersion["moves"]]
+moving_text = ", ".join(
+    f"{r.origin_workstation_id} ({fr(r.ratio, 2)})" for r in moving.itertuples())
+if moving.empty:
+    drift = "Aucune machine ne bouge plus que le hasard."
+else:
+    drift = (f"**Moyenne qui se déplace** (rapport > {fr(MEANS_RATIO_ALERT, 1)}) : "
+             f"{moving_text}. Ces moyennes bougent plus que le tirage des 5 pièces ne "
+             "l'explique : la machine **dérive** (c'est aussi pourquoi Pp < Cp au chapitre 2). "
+             "Le chapitre 4 dira **quand**.")
+st.markdown(
+    f"**Conclusion.** Pour {len(stable)} machines sur {len(dispersion)}, la formule σ/√5 "
+    f"prévoit la dispersion des moyennes (rapport entre {fr(stable['ratio'].min(), 2)} et "
+    f"{fr(stable['ratio'].max(), 2)}) : leurs moyennes ne bougent que par le hasard du tirage, "
+    f"et 5 pièces par équipe suffisent pour les suivre. {drift}"
+)
+with st.expander("Détail par machine"):
+    st.dataframe(
+        dispersion[["origin_workstation_id", "n_subgroups", "sigma_within", "sigma_means",
+                    "sigma_means_expected", "ratio"]]
+        .rename(columns={"origin_workstation_id": "machine", "n_subgroups": "équipes",
+                         "sigma_within": "σ intra", "sigma_means": "σ moyennes (observé)",
+                         "sigma_means_expected": "σ intra / √5", "ratio": "rapport"}),
+        hide_index=True,
+        column_config={c: st.column_config.NumberColumn(format="%.3f")
+                       for c in ["σ intra", "σ moyennes (observé)", "σ intra / √5", "rapport"]},
+    )
+data_note()
+common_mistake(
+    "Juger une **moyenne** avec la **tolérance** (« la moyenne est dans la tolérance, tout va "
+    "bien »), ou tracer la tolérance sur une carte des moyennes. La tolérance concerne les "
+    "pièces : une moyenne peut rester au milieu alors que des pièces sont dehors, et la "
+    "machine peut avoir nettement bougé sans que sa moyenne approche la tolérance. Une moyenne "
+    "se juge avec σ/√n."
+)
 
 footer(CHAPTER)

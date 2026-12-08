@@ -198,3 +198,14 @@ def test_chapter3_n1_and_n25():
     assert "5,0 fois plus serrées" in at.success[0].value
     at.radio[0].set_value("normale").run()
     assert not at.exception
+
+
+def test_chapter3_application_block():
+    at = run_page(get_chapter(3).path)
+    assert _metric(at, "Rapport observé / attendu") == "0,94"  # M01, machine stable
+    conclusion = next(m.value for m in at.markdown if m.value.startswith("**Conclusion.**"))
+    assert "11 machines sur 12" in conclusion
+    assert "M07" in conclusion and "dérive" in conclusion  # scénario 1 : usure d'outil
+    at.selectbox[0].set_value("M07").run()
+    assert not at.exception
+    assert _number(_metric(at, "Rapport observé / attendu")) > 1.2
