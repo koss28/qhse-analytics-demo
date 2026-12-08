@@ -1,6 +1,7 @@
 """Maîtrise statistique des procédés (MSP / SPC) : capabilité, puis cartes de contrôle.
 
-Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk. Chapitre 3 : dispersion des moyennes (σ/√n).
+Chapitre 2 : capabilité Cp / Cpk et Pp / Ppk. Chapitre 3 : dispersion des moyennes (σ/√n,
+sous-groupes, zone habituelle des moyennes).
 Chapitre 4 : cartes X̄/R (à venir).
 
 Conventions retenues dans le guide (usages courants de l'industrie, pas des paramètres du
@@ -18,6 +19,10 @@ CPK_MINIMUM = 1.0   # limites de tolérance à ± 3σ : ~ 2 700 ppm si centré
 # Pp / Cp sous ce seuil : la dispersion sur la période dépasse nettement celle d'une équipe
 # (σ globale > σ intra de plus de ~ 10 %) -> procédé « instable », à suivre en carte de contrôle
 STABILITY_RATIO = 0.9
+# σ des moyennes observée / σ attendue (σ intra / √n) au-dessus de ce seuil : les moyennes
+# bougent plus que le hasard ne l'explique. Avec ~ 1 000 sous-groupes, le hasard seul fait
+# varier ce rapport de quelques % ; 1,2 laisse une marge nette (chapitre 3).
+MEANS_RATIO_ALERT = 1.2
 
 
 def capability_indices(mean: float, sigma: float, low: float | None,
@@ -87,6 +92,22 @@ D2 = {2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534, 7: 2.704, 8: 2.847, 9: 2
       10: 3.078}
 
 
+def subgroup_stats(values: pd.Series, subgroups: pd.Series) -> pd.DataFrame:
+    """Résumé de chaque sous-groupe : taille, moyenne, étendue (la base des cartes X̄/R).
+
+    Règles : valeurs manquantes ignorées ; un sous-groupe = un identifiant (ex. report_id :
+    les 5 pièces mesurées pendant une équipe).
+
+    Entrée : valeurs et identifiant de sous-groupe (même index).
+    Sortie : DataFrame indexé par sous-groupe : n, mean, range (= max − min).
+    Exemple : valeurs [1, 3, 2, 2], sous-groupes [a, a, b, b]
+              -> a : n 2, mean 2, range 2 ; b : n 2, mean 2, range 0
+    """
+    grouped = pd.DataFrame({"x": values, "g": subgroups}).dropna().groupby("g")["x"]
+    return pd.DataFrame({"n": grouped.size(), "mean": grouped.mean(),
+                         "range": grouped.max() - grouped.min()})
+
+
 def within_subgroup_sigma(values: pd.Series, subgroups: pd.Series) -> float:
     """σ « court terme » : la dispersion À L'INTÉRIEUR des sous-groupes (σ = R̄ / d2).
 
@@ -104,12 +125,11 @@ def within_subgroup_sigma(values: pd.Series, subgroups: pd.Series) -> float:
     Sortie : σ intra, NaN si aucun sous-groupe utilisable.
     Exemple : sous-groupes [1, 3] et [2, 2] -> (2/1,128 + 0/1,128) / 2 = 0,887
     """
-    grouped = pd.DataFrame({"x": values, "g": subgroups}).dropna().groupby("g")["x"]
-    stats = pd.DataFrame({"r": grouped.max() - grouped.min(), "n": grouped.size()})
+    stats = subgroup_stats(values, subgroups)
     stats = stats[stats["n"].isin(list(D2))]
     if stats.empty:
         return float("nan")
-    return float((stats["r"] / stats["n"].map(D2)).mean())
+    return float((stats["range"] / stats["n"].map(D2)).mean())
 
 
 def capability(values: pd.Series, subgroups: pd.Series, low: float | None,
@@ -181,3 +201,69 @@ def sigma_of_means(sigma: float | np.ndarray, n: int | np.ndarray) -> float | np
         raise ValueError("sigma doit être ≥ 0")
     result = np.asarray(sigma, dtype=float) / np.sqrt(n)
     return float(result) if result.ndim == 0 else result
+
+
+def means_dispersion(values: pd.Series, subgroups: pd.Series) -> dict[str, float]:
+    """Les moyennes des sous-groupes bougent-elles comme le hasard le prévoit (σ intra / √n) ?
+
+    Idée : si la machine est stable, la seule chose qui fait bouger la moyenne d'une équipe à
+    l'autre, c'est le hasard du tirage des n pièces : σ des moyennes ≈ σ intra / √n. Si la
+    moyenne de la machine se déplace (usure, dérive, réglages), les moyennes bougent PLUS :
+    le rapport observé / attendu dépasse nettement 1.
+
+    Étapes :
+      A. moyenne et étendue de chaque sous-groupe (subgroup_stats) ;
+      B. σ intra = R̄ / d2 (within_subgroup_sigma) : la dispersion « court terme » ;
+      C. attendu : sigma_of_means(σ intra, n), n = taille la plus fréquente des sous-groupes ;
+      D. observé : écart-type (n − 1) des moyennes des sous-groupes ;
+      E. rapport = observé / attendu (≈ 1 : stable ; > MEANS_RATIO_ALERT : la moyenne bouge).
+
+    Entrée : mesures et sous-groupe de chaque mesure.
+    Sortie : {"n_subgroups", "n", "mean", "sigma_within", "sigma_means",
+              "sigma_means_expected", "ratio"}.
+    Exemple : 1 000 équipes de 5 pièces d'une machine stable -> ratio ≈ 1,0.
+    """
+    # A. résumé des sous-groupes
+    stats = subgroup_stats(values, subgroups)
+    # B. dispersion court terme
+    within = within_subgroup_sigma(values, subgroups)
+    # C. attendu si seul le hasard joue
+    n = int(stats["n"].mode().iloc[0])
+    expected = sigma_of_means(within, n)
+    # D. observé
+    observed = float(stats["mean"].std(ddof=1))
+    return {"n_subgroups": len(stats), "n": n, "mean": float(stats["mean"].mean()),
+            "sigma_within": within, "sigma_means": observed,
+            "sigma_means_expected": expected,
+            "ratio": observed / expected if expected > 0 else float("nan")}  # E.
+
+
+def means_dispersion_table(df: pd.DataFrame, value_col: str, group_col: str,
+                           subgroup_col: str) -> pd.DataFrame:
+    """means_dispersion() pour chaque groupe (machine), avec un drapeau « la moyenne bouge ».
+
+    Sortie : une ligne par groupe : colonnes de means_dispersion + moves (ratio >
+    MEANS_RATIO_ALERT) ; triée par rapport décroissant (les machines qui bougent en haut).
+    Exemple : means_dispersion_table(mesures, "d1_pos", "origin_workstation_id", "report_id")
+    """
+    rows = [{group_col: key, **means_dispersion(g[value_col], g[subgroup_col])}
+            for key, g in df.groupby(group_col)]
+    table = pd.DataFrame(rows)
+    table["moves"] = table["ratio"] > MEANS_RATIO_ALERT
+    return table.sort_values("ratio", ascending=False).reset_index(drop=True)
+
+
+def means_zone(center: float, sigma: float, n: int, k: float = 3.0) -> tuple[float, float]:
+    """Zone habituelle des moyennes de n pièces : centre ± k · σ / √n.
+
+    Idée : 99,7 % des moyennes d'une machine stable tombent dans centre ± 3σ/√n. C'est
+    l'idée des limites d'une carte X̄ (chapitre 4, qui les calculera avec R̄ et la constante
+    A2 : même résultat, A2 = 3 / (d2 · √n)). Cette zone est bien plus étroite que la
+    tolérance, qui s'applique aux pièces, pas aux moyennes.
+
+    Entrée : centre (moyenne des moyennes), σ des pièces (σ intra), taille n, k (3 par défaut).
+    Sortie : (bas, haut).
+    Exemple : means_zone(0.0, 0.2, 5) -> (-0.268, 0.268)
+    """
+    half = k * sigma_of_means(sigma, n)
+    return center - half, center + half

@@ -9,12 +9,17 @@ import pytest
 from qhse.spc import (
     CPK_TARGET,
     D2,
+    MEANS_RATIO_ALERT,
     capability,
     capability_indices,
     capability_table,
     capability_verdict,
     diagnose,
+    means_dispersion,
+    means_dispersion_table,
+    means_zone,
     sigma_of_means,
+    subgroup_stats,
     within_subgroup_sigma,
 )
 
@@ -159,3 +164,57 @@ def test_sigma_of_means_invalid():
         sigma_of_means(1.0, 0)
     with pytest.raises(ValueError):
         sigma_of_means(-1.0, 5)
+
+
+def test_subgroup_stats():
+    stats = subgroup_stats(pd.Series([1.0, 3.0, 2.0, 2.0, np.nan]),
+                           pd.Series(["a", "a", "b", "b", "b"]))
+    assert list(stats.index) == ["a", "b"]
+    assert list(stats["n"]) == [2, 2]  # NaN ignoré
+    assert list(stats["mean"]) == [2.0, 2.0]
+    assert list(stats["range"]) == [2.0, 0.0]
+
+
+def _stable_and_drifting(seed=42, k=2000, n=5, sigma=1.0):
+    """k sous-groupes de n pièces : machine stable, et la même avec une moyenne qui bouge."""
+    rng = np.random.default_rng(seed)
+    pieces = rng.normal(0, sigma, (k, n))
+    drift = rng.normal(0, sigma, k)[:, None]  # décalage de la moyenne propre à chaque équipe
+    ids = np.repeat(np.arange(k), n)
+    return pd.Series(pieces.ravel()), pd.Series((pieces + drift).ravel()), pd.Series(ids)
+
+
+def test_means_dispersion_stable_machine_follows_sigma_over_sqrt_n():
+    stable, _, ids = _stable_and_drifting()
+    d = means_dispersion(stable, ids)
+    assert d["n_subgroups"] == 2000 and d["n"] == 5
+    assert d["sigma_within"] == pytest.approx(1.0, rel=0.05)
+    assert d["sigma_means_expected"] == pytest.approx(d["sigma_within"] / math.sqrt(5))
+    assert d["ratio"] == pytest.approx(1.0, abs=0.06)
+
+
+def test_means_dispersion_drifting_machine_has_ratio_above_alert():
+    _, drifting, ids = _stable_and_drifting()
+    d = means_dispersion(drifting, ids)
+    # σ intra inchangé (le décalage est le même pour les 5 pièces d'une équipe) …
+    assert d["sigma_within"] == pytest.approx(1.0, rel=0.05)
+    # … mais les moyennes bougent : √(1/5 + 1) / √(1/5) = √6 ≈ 2,45
+    assert d["ratio"] == pytest.approx(math.sqrt(6), rel=0.06)
+    assert d["ratio"] > MEANS_RATIO_ALERT
+
+
+def test_means_dispersion_table_flags_and_sorts():
+    stable, drifting, ids = _stable_and_drifting()
+    df = pd.DataFrame({"machine": ["A"] * len(ids) + ["B"] * len(ids),
+                       "x": pd.concat([stable, drifting], ignore_index=True),
+                       "g": pd.concat([ids, ids + 10_000], ignore_index=True)})
+    table = means_dispersion_table(df, "x", "machine", "g")
+    assert list(table["machine"]) == ["B", "A"]  # celle qui bouge en haut
+    assert list(table["moves"]) == [True, False]
+
+
+def test_means_zone():
+    low, high = means_zone(0.0, 0.2, 5)
+    assert high == pytest.approx(3 * 0.2 / math.sqrt(5))
+    assert low == pytest.approx(-high)
+    assert means_zone(1.0, 0.5, 1, k=2) == (0.0, 2.0)
