@@ -21,6 +21,7 @@ from qhse.metrics import (
     group_dispersion,
     hourly_counts,
     hours_into_shift,
+    late_detection_share,
     linear_residuals,
     mean_ci,
     mean_ci_table,
@@ -30,14 +31,17 @@ from qhse.metrics import (
     permutation_p_value,
     pieces_needed_two_proportions,
     proportion_ci,
+    scrap_by_group,
     scrap_ci_by_post,
     scrap_rate_pct,
+    seniority_period,
     share_vs_chance,
     skewness,
     summary_stats,
     t_vs_normal_density,
     two_proportion_test,
     two_sample_test,
+    week_start,
     weekday_profile,
 )
 
@@ -453,3 +457,49 @@ def test_pieces_needed_two_proportions():
         0.10, 0.12)
     with pytest.raises(ValueError):
         pieces_needed_two_proportions(0.01, 0.01)
+
+
+def _group_fixture():
+    reports = pd.DataFrame({"report_id": [1, 2, 3, 4], "qty_produced": [100, 200, 300, 0]})
+    defects = pd.DataFrame({
+        "report_id": [1, 1, 2, 3],
+        "defect_code": ["BAV", "RAY", "BAV", "BAV"],
+        "origin_workstation_id": ["M01", "M01", "M09", "M10"],
+        "detection_stage": ["au_poste", "client", "controle_final", "au_poste"],
+        "qty": [2, 1, 4, 3],
+    })
+    return reports, defects
+
+
+def test_scrap_by_group():
+    reports, defects = _group_fixture()
+    groups = pd.Series(["avant", "avant", "après"], index=[1, 2, 3])
+    table = scrap_by_group(reports, defects, groups)
+    assert table.loc["avant", "produced"] == 300 and table.loc["avant", "defects"] == 7
+    assert table.loc["après", "pct"] == pytest.approx(1.0)
+    bav = scrap_by_group(reports, defects, groups, defect_code="BAV")
+    assert bav.loc["avant", "defects"] == 6  # la rayure ne compte plus
+    empty = scrap_by_group(reports, defects, pd.Series(["vide"], index=[4]))
+    assert np.isnan(empty.loc["vide", "pct"])  # aucune pièce produite : pas de taux
+
+
+def test_week_start():
+    days = pd.Series(pd.to_datetime(["2025-02-03", "2025-02-05", "2025-02-09"]))
+    assert list(week_start(days).dt.strftime("%Y-%m-%d")) == ["2025-02-03"] * 3
+
+
+def test_late_detection_share():
+    _, defects = _group_fixture()
+    groups = pd.Series({"M01": "avec", "M09": "sans", "M10": "sans"})
+    table = late_detection_share(defects, groups)
+    assert table.loc["avec", "late"] == 1 and table.loc["avec", "defects"] == 3
+    assert table.loc["sans", "pct"] == pytest.approx(100 * 4 / 7)
+
+
+def test_seniority_period():
+    dates = pd.Series(pd.to_datetime(["2024-08-30", "2024-09-02", "2024-09-29", "2024-09-30",
+                                      "2025-06-01"]))
+    labels = seniority_period(dates, "2024-09-02")
+    assert pd.isna(labels[0])  # avant l'embauche
+    assert list(labels[1:]) == ["semaines 1–4", "semaines 1–4", "semaines 5–8",
+                                "après 26 semaines"]

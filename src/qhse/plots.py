@@ -364,8 +364,8 @@ def control_chart(
     x: Sequence,
     values: Sequence[float],
     center: float,
-    lcl: float | None,
-    ucl: float | None,
+    lcl: float | Sequence[float] | None,
+    ucl: float | Sequence[float] | None,
     y_title: str,
     out: Sequence[bool] | None = None,
     center_label: str = "Centre",
@@ -379,6 +379,8 @@ def control_chart(
       - limites de contrôle LIC / LSC en pointillés orange (add_limits, kind="control") ;
         une limite à None n'est pas tracée (une LIC égale à 0, celle d'une carte R pour n ≤ 6,
         est tracée) ;
+      - limites données point par point (liste, ex. carte p à effectifs variables) : tracées
+        en escalier, même style, libellées au dernier point ;
       - ligne centrale grise, nommée (x̿, R̄…) ;
       - points hors limites (`out`) en rouge « critique », plus gros : c'est le signal.
 
@@ -388,7 +390,21 @@ def control_chart(
                             center_label="x̿")
     """
     x, values = list(x), [float(v) for v in values]
-    fig = go.Figure(go.Scatter(
+    fig = go.Figure()
+    # A. Limites variables : une ligne en escalier, sous les points
+    for limit, label in ((lcl, "LIC"), (ucl, "LSC")):
+        if limit is None or np.ndim(limit) == 0:
+            continue
+        steps = [float(v) for v in limit]
+        fig.add_trace(go.Scatter(
+            x=x, y=steps, mode="lines", name=label, showlegend=False,
+            line=dict(color=WARNING, width=1.5, dash="dash", shape="hvh"),
+            hovertemplate=f"{label} : %{{y:.3f}}<extra></extra>",
+        ))
+        fig.add_annotation(x=x[-1], y=steps[-1], text=label, showarrow=False, xanchor="left",
+                           xshift=6, font=dict(color=TEXT_SECONDARY, size=12))
+    # B. Les points, reliés dans l'ordre du temps
+    fig.add_trace(go.Scatter(
         x=x, y=values, mode="lines+markers", name="sous-groupes", showlegend=False,
         line=dict(color=PRIMARY, width=LINE_WIDTH),
         marker=dict(size=6, color=PRIMARY),
@@ -404,7 +420,8 @@ def control_chart(
         ))
     fig = style_figure(fig, x_title, y_title, height, legend=False)
     add_center(fig, center, center_label, axis="y")
-    add_limits(fig, lcl, ucl, kind="control", axis="y")
+    fixed = [None if v is None or np.ndim(v) > 0 else v for v in (lcl, ucl)]
+    add_limits(fig, *fixed, kind="control", axis="y")
     return fig
 
 

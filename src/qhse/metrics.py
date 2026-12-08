@@ -761,3 +761,90 @@ def pieces_needed_two_proportions(p_a: float, p_b: float, alpha: float = 0.05,
     z = norm.ppf(1 - alpha / 2) + norm.ppf(power)
     variance = p_a * (1 - p_a) + p_b * (1 - p_b)
     return int(np.ceil(z**2 * variance / (p_b - p_a) ** 2))
+
+
+def scrap_by_group(shift_reports: pd.DataFrame, defect_counts: pd.DataFrame, groups: pd.Series,
+                   defect_code: str | None = None) -> pd.DataFrame:
+    """Pièces produites, défauts et taux (%) pour des groupes de rapports d'équipe.
+
+    Règles :
+      - `groups` dit à quel groupe appartient chaque rapport (Series indexée par report_id :
+        semaine, opérateur, « avant / après »…) ; les rapports absents sont ignorés ;
+      - un défaut compte dans le groupe du rapport où il est DÉCLARÉ (trouvé pendant l'équipe :
+        au poste, ou à l'ébavurage) ; les défauts trouvés plus tard (contrôle final, client)
+        sont dans d'autres rapports et ne comptent pas ici ;
+      - `defect_code` : un seul type de défaut (ex. "BAV") ; None = tous ;
+      - groupes dans l'ordre trié (le temps, si ce sont des dates).
+
+    Entrée : shift_reports, defect_counts, groupes, code de défaut éventuel.
+    Sortie : DataFrame indexé par groupe : produced, defects, pct.
+    Exemple : groupes « avant » / « après » sur les rapports d'ébavurage, code "BAV"
+              -> avant 0,16 %, après 0,62 %.
+    """
+    # A. Défauts par rapport (un seul type si demandé)
+    found = defect_counts if defect_code is None else (
+        defect_counts[defect_counts["defect_code"] == defect_code])
+    per_report = found.groupby("report_id")["qty"].sum()
+    # B. Chaque rapport du groupe : pièces produites et défauts déclarés
+    reports = shift_reports.set_index("report_id").loc[groups.index]
+    table = pd.DataFrame({
+        "group": groups.to_numpy(),
+        "produced": reports["qty_produced"].to_numpy(),
+        "defects": per_report.reindex(groups.index, fill_value=0).to_numpy(),
+    })
+    # C. Somme par groupe, puis taux
+    table = table.groupby("group").sum()
+    table["pct"] = 100 * table["defects"] / table["produced"].where(table["produced"] > 0)
+    return table
+
+
+def week_start(dates: pd.Series) -> pd.Series:
+    """Lundi de la semaine de chaque date (pour regrouper par semaine). Garde l'index.
+
+    Exemple : 2025-02-05 (mercredi) -> 2025-02-03.
+    """
+    dates = pd.to_datetime(dates)
+    return (dates - pd.to_timedelta(dates.dt.day_of_week, unit="D")).dt.normalize()
+
+
+LATE_STAGES = ("controle_final", "client")  # trouvé après le poste qui l'a fait : « tard »
+
+
+def late_detection_share(defect_counts: pd.DataFrame, groups: pd.Series,
+                         late_stages: Sequence[str] = LATE_STAGES) -> pd.DataFrame:
+    """Part (%) des défauts trouvés TARD (contrôle final, client), par groupe de postes d'origine.
+
+    Idée : un défaut vu au poste coûte une pièce ; vu au contrôle final ou chez le client,
+    il coûte beaucoup plus (tri, retour, réclamation). Une part « tardive » élevée signale
+    un poste qui laisse passer ses défauts.
+
+    Entrée : defect_counts ; groups : Series indexée par poste d'origine -> groupe
+             (postes absents ignorés) ; étapes considérées comme tardives.
+    Sortie : DataFrame indexé par groupe : defects, late, pct.
+    Exemple : {M09, M10 -> « sans autocontrôle », autres machines -> « avec »} -> 8 % contre 3 %.
+    """
+    d = defect_counts[defect_counts["origin_workstation_id"].isin(groups.index)]
+    table = pd.DataFrame({
+        "group": d["origin_workstation_id"].map(groups).to_numpy(),
+        "defects": d["qty"].to_numpy(),
+        "late": d["qty"].where(d["detection_stage"].isin(late_stages), 0).to_numpy(),
+    }).groupby("group").sum()
+    table["pct"] = 100 * table["late"] / table["defects"]
+    return table
+
+
+def seniority_period(dates: pd.Series, hire_date: str | pd.Timestamp,
+                     edges_weeks: Sequence[int] = (4, 8, 12, 26)) -> pd.Series:
+    """Tranche d'ancienneté de chaque date : « semaines 1–4 »… « après 26 semaines ».
+
+    Règles : semaine 1 = les 7 premiers jours depuis l'embauche ; tranches bornées par
+    `edges_weeks` (inclus à droite) ; dates avant l'embauche -> NaN.
+    Entrée : dates (Series), date d'embauche, bornes en semaines (croissantes).
+    Sortie : Series de libellés (catégorie ordonnée), même index.
+    Exemple : embauche 02/09/2024, date 30/09/2024 (5e semaine) -> « semaines 5–8 ».
+    """
+    weeks = (pd.to_datetime(dates) - pd.Timestamp(hire_date)).dt.days // 7 + 1
+    bounds = [0, *edges_weeks, np.inf]
+    labels = [f"semaines {lo + 1}–{hi}" for lo, hi in zip(bounds[:-2], bounds[1:-1])]
+    labels.append(f"après {edges_weeks[-1]} semaines")
+    return pd.cut(weeks.where(weeks >= 1), bounds, labels=labels)

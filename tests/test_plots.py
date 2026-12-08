@@ -182,3 +182,12 @@ def test_ci_ranking():
 def test_column_chart_without_values():
     fig = plots.column_chart(["a", "b"], [0.3, 0.1], "p", show_values=False)
     assert fig.data[0].text is None
+
+
+def test_control_chart_variable_limits():
+    fig = plots.control_chart([1, 2, 3], [0.2, 0.9, 0.3], 0.3, [0.0, 0.1, 0.0],
+                              [0.6, 0.5, 0.6], "p (%)", out=[False, True, False])
+    steps = [t for t in fig.data if t.name in ("LIC", "LSC")]
+    assert [t.name for t in steps] == ["LIC", "LSC"]
+    assert steps[1].line.shape == "hvh" and list(steps[1].y) == [0.6, 0.5, 0.6]
+    assert fig.data[2].name == "sous-groupes"  # les points par-dessus les limites
