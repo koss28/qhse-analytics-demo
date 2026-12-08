@@ -390,3 +390,21 @@ def test_chapter7_multiple_tests_and_bonferroni():
     # les 3 tests de l'application survivent à Bonferroni
     caption = next(c.value for c in at.caption if c.value.startswith("Tests multiples"))
     assert "fin d'équipe, pannes, consignation" in caption
+
+
+def test_chapter8_small_sample_and_pieces_needed():
+    at = run_page(get_chapter(8).path)
+    assert _metric(at, "Décision") == "— pas de preuve"  # 1 % -> 2 % sur 500 pièces
+    assert _metric(at, "Pièces pour le voir 80 fois sur 100") == "2 316 par fournisseur"
+    assert any("pas de preuve" in i.value for i in at.info)
+    at.select_slider[0].set_value(5000).run()
+    assert int(_metric(at, "Écart 1,0 % → 2,0 % détecté").split()[0]) > 95
+
+
+def test_chapter8_p_chart_and_fisher_warning():
+    at = run_page(get_chapter(8).path)
+    out = _metric(at, "Équipes hors limites après le changement")
+    assert 0 < int(out.split(" / ")[0]) < 20  # la carte p voit le doublement, pas à chaque équipe
+    assert _metric(at, "χ² avant / après (cumulé)") == "< 0,001"
+    at.select_slider[0].set_value(200).run()  # attendus < 5 : Fisher
+    assert any("Fisher" in w.value for w in at.warning)
