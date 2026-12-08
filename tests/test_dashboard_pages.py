@@ -297,3 +297,27 @@ def test_chapter5_application():
     weekday = next(m.value for m in at.markdown if m.value.startswith("Le vendredi"))
     r = float(weekday.split("r = ")[1].split("**")[0].replace(",", "."))
     assert abs(r) < 0.3 and "lien faible ou absent" in weekday
+
+
+# --- Chapitre 6 ----------------------------------------------------------------------------
+
+
+def _pct(at, label):
+    return float(_metric(at, label).split()[0].replace(",", "."))
+
+
+def test_chapter6_t_keeps_its_promise():
+    at = run_page(get_chapter(6).path)
+    assert _pct(at, "À long terme, avec t") == pytest.approx(95, abs=1)
+    hits = int(_metric(at, "Contiennent μ (sur ces 50)").split("/")[0])
+    assert 40 <= hits <= 50
+
+
+def test_chapter6_z_with_few_pieces_misses():
+    at = run_page(get_chapter(6).path)
+    at.slider[0].set_value(3)
+    at.toggle[0].set_value(True).run()
+    assert _pct(at, "À long terme, avec z") < 85
+    assert "au lieu des 95 %" in at.error[0].value
+    at.select_slider[0].set_value(0.99).run()
+    assert not at.exception
