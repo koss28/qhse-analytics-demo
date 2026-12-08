@@ -244,3 +244,99 @@ def linear_residuals(values: Sequence[float], control: Sequence[float]) -> np.nd
     v, z = np.asarray(values, dtype=float), np.asarray(control, dtype=float)
     slope, intercept = np.polyfit(z, v, 1)
     return v - (slope * z + intercept)
+
+
+# --- Données datées : rebut par jour, autour d'un événement, par jour de semaine -----------
+
+
+def daily_scrap(shift_reports: pd.DataFrame, defect_counts: pd.DataFrame) -> pd.DataFrame:
+    """Pièces produites et rebutées par poste qui FABRIQUE et par jour.
+
+    Règles (comme scrap_rate_pct) : défaut compté au poste d'origine ; date = date du rapport
+    où il a été trouvé (le plus souvent le jour même) ; postes de contrôle (C…) exclus ;
+    jour sans défaut -> 0.
+
+    Entrée : tables shift_reports et defect_counts.
+    Sortie : DataFrame indexé par (workstation_id, date), colonnes produced, scrap ; trié.
+    """
+    made = shift_reports[~shift_reports["workstation_id"].str.startswith("C")]
+    produced = made.groupby(["workstation_id", "date"])["qty_produced"].sum()
+    dated = defect_counts.merge(shift_reports[["report_id", "date"]], on="report_id")
+    scrap = dated.groupby(["origin_workstation_id", "date"])["qty"].sum()
+    scrap.index = scrap.index.set_names(["workstation_id", "date"])
+    table = pd.DataFrame({"produced": produced}).join(scrap.rename("scrap")).fillna({"scrap": 0})
+    return table.sort_index()
+
+
+def event_study(daily: pd.DataFrame, events: pd.DataFrame, before: int = 10,
+                after: int = 5) -> pd.DataFrame:
+    """Rebut autour d'un événement (panne…) : jour par jour, comparé au rebut habituel du poste.
+
+    Idée (« étude d'événement ») : on aligne tous les événements sur le même jour 0, puis on
+    regarde le rebut les jours ouvrés d'avant (−1, −2…) et d'après (+1…). Si le rebut annonce
+    l'événement, la courbe monte AVANT 0.
+
+    Étapes :
+      A. pour chaque événement : jours de production du poste, position du jour de l'événement ;
+      B. pour chaque décalage k de −before à +after : rebut et production de ce jour-là ;
+      C. rapport = (rebut / production au jour k, tous événements) / (rebut habituel des
+         postes concernés, pondéré par la production du jour k). 1 = habituel ; 1,5 = +50 %.
+
+    Entrée : daily_scrap(…), événements (colonnes workstation_id, date : jour normalisé),
+             nombre de jours ouvrés avant / après.
+    Sortie : DataFrame : k, ratio, events (événements qui ont un jour k).
+    Exemple : event_study(daily_scrap(sr, dc), pannes_M07) -> ratio ≈ 1,6 à k = −5.
+    """
+    totals = daily.groupby(level="workstation_id")[["produced", "scrap"]].sum()
+    usual = totals["scrap"] / totals["produced"]
+    rows = []
+    for event in events.itertuples():
+        if event.workstation_id not in totals.index:
+            continue
+        # A. jours de production de ce poste
+        machine = daily.loc[event.workstation_id]
+        position = machine.index.searchsorted(event.date)
+        # B. jour k
+        for k in range(-before, after + 1):
+            i = position + k
+            if 0 <= i < len(machine):
+                day = machine.iloc[i]
+                rows.append((k, day["scrap"], day["produced"], usual[event.workstation_id]))
+    frame = pd.DataFrame(rows, columns=["k", "scrap", "produced", "usual"])
+    # C. rapport au rebut habituel
+    frame["expected"] = frame["usual"] * frame["produced"]
+    grouped = frame.groupby("k")
+    return pd.DataFrame({
+        "ratio": grouped["scrap"].sum() / grouped["expected"].sum(),
+        "events": grouped.size(),
+    }).reset_index()
+
+
+WEEKDAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi"]
+
+
+def weekday_profile(event_times: pd.Series, working_days: pd.Series) -> tuple[pd.DataFrame, float]:
+    """Événements par jour ouvré selon le jour de la semaine, et corrélation jour × nombre.
+
+    Règles :
+      - on divise par le NOMBRE de lundis, mardis… travaillés (les jours fériés tombent
+        inégalement : sans cela, un jour paraîtrait plus sûr seulement parce qu'il est moins
+        travaillé) ;
+      - corrélation de Spearman entre le rang du jour (lundi = 1 … vendredi = 5) et le nombre
+        d'événements de chaque jour ouvré : y en a-t-il plus à mesure que la semaine avance ?
+
+    Entrée : date-heure des événements, dates des jours ouvrés (sans doublon).
+    Sortie : (DataFrame par jour : day, events, days, per_day ; r).
+    """
+    days = pd.Series(pd.to_datetime(working_days)).drop_duplicates().sort_values()
+    when = pd.to_datetime(event_times)
+    if getattr(when.dt, "tz", None) is not None:
+        when = when.dt.tz_localize(None)  # heure locale gardée : on veut le jour du calendrier
+    counts = when.dt.normalize().value_counts().reindex(days, fill_value=0)
+    weekday = days.dt.day_of_week.to_numpy()
+    table = pd.DataFrame({"events": counts.groupby(weekday).sum(),
+                          "days": pd.Series(weekday).value_counts().sort_index()})
+    table = table.reindex(range(5), fill_value=0)
+    table["per_day"] = table["events"] / table["days"]
+    table.insert(0, "day", WEEKDAYS)
+    return table.reset_index(drop=True), correlation(weekday + 1, counts.to_numpy(), "spearman")

@@ -7,7 +7,10 @@ import pandas as pd
 import pytest
 
 from qhse.metrics import (
+    WEEKDAYS,
     correlation,
+    daily_scrap,
+    event_study,
     expected_out_of_tolerance_pct,
     group_dispersion,
     linear_residuals,
@@ -16,6 +19,7 @@ from qhse.metrics import (
     scrap_rate_pct,
     skewness,
     summary_stats,
+    weekday_profile,
 )
 
 
@@ -163,3 +167,54 @@ def test_partial_correlation_edge_cases():
     assert math.isnan(partial_correlation([1, 2, 3, 4], [4, 3, 2, 1], [5, 5, 5, 5]))
     with pytest.raises(ValueError):
         partial_correlation([1, 2, 3, 4], [1, 2, 3, 4], [1, 2, 3])
+
+
+# --- Rebut par jour, étude d'événement, jour de la semaine ----------------------------------
+
+
+def _reports_and_defects():
+    days = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"])
+    reports = pd.DataFrame({
+        "report_id": [1, 2, 3, 4, 5],
+        "date": [*days, days[1]],
+        "workstation_id": ["M01", "M01", "M01", "M01", "C01"],
+        "qty_produced": [100, 100, 100, 100, 50],
+    })
+    # rebut de M01 : 1, 1, 4, 2 ; le défaut du jour 2 est trouvé par le contrôle (C01)
+    defects = pd.DataFrame({"report_id": [1, 5, 3, 4], "origin_workstation_id": ["M01"] * 4,
+                            "qty": [1, 1, 4, 2]})
+    return reports, defects
+
+
+def test_daily_scrap():
+    reports, defects = _reports_and_defects()
+    daily = daily_scrap(reports, defects)
+    assert list(daily.index.get_level_values(0).unique()) == ["M01"]  # C01 exclu
+    assert list(daily["produced"]) == [100] * 4
+    assert list(daily["scrap"]) == [1, 1, 4, 2]  # défaut du contrôle compté à M01, jour 2
+
+
+def test_event_study_ratio_to_usual():
+    reports, defects = _reports_and_defects()
+    daily = daily_scrap(reports, defects)
+    events = pd.DataFrame({"workstation_id": ["M01"], "date": [pd.Timestamp("2024-01-04")]})
+    study = event_study(daily, events, before=1, after=0).set_index("k")
+    usual = 8 / 400  # rebut habituel de M01
+    assert study.loc[-1, "ratio"] == pytest.approx((4 / 100) / usual)  # 2 fois l'habituel
+    assert study.loc[0, "ratio"] == pytest.approx((2 / 100) / usual)
+    assert list(study["events"]) == [1, 1]
+    unknown = pd.DataFrame({"workstation_id": ["X99"], "date": [pd.Timestamp("2024-01-04")]})
+    assert event_study(daily, unknown).empty  # poste inconnu ignoré
+
+
+def test_weekday_profile_divides_by_worked_days():
+    # 2 semaines, le lundi de la 2e est férié : 1 lundi travaillé, 2 de chaque autre jour
+    days = pd.bdate_range("2024-01-01", "2024-01-12").drop(pd.Timestamp("2024-01-08"))
+    events = pd.Series(pd.to_datetime(["2024-01-01 10:00", "2024-01-05 09:00",
+                                       "2024-01-12 15:00"]).tz_localize("Europe/Paris"))
+    table, r = weekday_profile(events, pd.Series(days))
+    assert list(table["day"]) == WEEKDAYS
+    assert list(table["days"]) == [1, 2, 2, 2, 2]
+    assert list(table["events"]) == [1, 0, 0, 0, 2]
+    assert table.loc[0, "per_day"] == 1.0 and table.loc[4, "per_day"] == 1.0
+    assert -1 <= r <= 1

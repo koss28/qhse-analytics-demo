@@ -144,3 +144,13 @@ def test_scatter():
     points, outliers = marked.data
     assert list(outliers.x) == [3] and outliers.marker.color == plots.COMPARISON
     assert outliers.name == "aberrants" and marked.layout.showlegend is True
+
+
+
+def test_column_chart_keeps_order():
+    fig = plots.column_chart(["lundi", "mardi", "vendredi"], [0.3, 0.1, 0.2], "par jour",
+                             highlight=["vendredi"])
+    bar = fig.data[0]
+    assert list(bar.x) == ["lundi", "mardi", "vendredi"]  # pas de tri : l'ordre a un sens
+    assert list(bar.marker.color) == [plots.MUTED, plots.MUTED, plots.PRIMARY]
+    assert bar.text[0] == "0,30"

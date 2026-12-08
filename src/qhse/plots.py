@@ -443,3 +443,30 @@ def scatter(
     fig = style_figure(fig, x_title, y_title, height, legend=bool(mask.any()))
     fig.update_xaxes(showgrid=True, gridcolor=GRID)
     return fig
+
+
+def column_chart(
+    labels: Sequence[str],
+    values: Sequence[float],
+    y_title: str = "",
+    highlight: Sequence[str] = (),
+    value_format: str = ",.2f",
+    height: int = 280,
+) -> go.Figure:
+    """Colonnes verticales dans l'ORDRE donné (jours de la semaine, mois…), valeur au-dessus.
+
+    Différence avec bar_ranking : ici l'ordre a un sens (le temps), on ne trie pas.
+    Règles : colonnes grises (MUTED), celles de `highlight` en couleur principale ;
+    ≤ 24 px de large conseillé (bargap du style), bout arrondi.
+
+    Exemple : column_chart(["lundi", …, "vendredi"], taux, "blessures par jour")
+    """
+    labels = list(labels)
+    colors = [PRIMARY if label in set(highlight) else MUTED for label in labels]
+    fig = go.Figure(go.Bar(
+        x=labels, y=[float(v) for v in values], marker=dict(color=colors, cornerradius=4),
+        text=[f"{v:{value_format}}".replace(",", " ").replace(".", ",") for v in values],
+        textposition="outside", textfont=dict(color=TEXT_SECONDARY, size=12), cliponaxis=False,
+        hovertemplate="%{x} : %{y}<extra></extra>",
+    ))
+    return style_figure(fig, "", y_title, height)
