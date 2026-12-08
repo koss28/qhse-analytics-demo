@@ -278,3 +278,22 @@ def simulate_detection_rate(n: int, effect: float, sigma: float = 1.0, alpha: fl
     b = rng.normal(effect, sigma, (runs, n))
     p = ttest_ind(a, b, axis=1, equal_var=False).pvalue
     return float(100 * np.mean(p < alpha))
+
+
+def simulate_null_p_values(k: int, n: int, runs: int = 1, seed: int = 42) -> np.ndarray:
+    """p-values de k tests de Welch faits sur du BRUIT pur (aucun effet nulle part).
+
+    Exemple : on compare 20 postes, 20 jours de la semaine, 20 critères… alors que rien ne
+    diffère. Chaque comparaison oppose deux groupes de n valeurs tirées de la même loi.
+
+    Entrée : nombre de tests k ≥ 1, valeurs par groupe n ≥ 2, nombre de séries `runs`, graine.
+    Sortie : tableau (runs, k) de p-values (runs = 1 : une seule série de k tests).
+    """
+    from scipy.stats import ttest_ind
+
+    if k < 1 or n < 2:
+        raise ValueError("k doit être ≥ 1 et n ≥ 2")
+    rng = np.random.default_rng(seed)
+    a = rng.standard_normal((runs, k, n))
+    b = rng.standard_normal((runs, k, n))
+    return ttest_ind(a, b, axis=2, equal_var=False).pvalue

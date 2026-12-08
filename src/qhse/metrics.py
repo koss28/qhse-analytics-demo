@@ -639,3 +639,32 @@ def _utc_ns(times: pd.Series) -> np.ndarray:
         times = times.dt.tz_convert("UTC").dt.tz_localize(None)
     return times.to_numpy().astype("datetime64[ns]")
 
+
+
+# --- Tests multiples (chapitre 7) ---------------------------------------------------------------
+
+
+def bonferroni_alpha(alpha: float, k: int) -> float:
+    """Seuil corrigé de Bonferroni : α / k quand on fait k tests.
+
+    Idée : chaque test a un risque α de fausse alerte ; avec k tests, les risques
+    s'additionnent (presque). En exigeant p < α / k pour chaque test, le risque d'au moins
+    une fausse alerte sur l'ensemble reste ≤ α. Simple et prudent (on rate plus d'effets).
+
+    Exemple : bonferroni_alpha(0.05, 20) -> 0.0025
+    """
+    if k < 1:
+        raise ValueError("k doit être ≥ 1")
+    return alpha / k
+
+
+def family_false_alarm_pct(alpha: float, k: int) -> float:
+    """Risque (%) d'au moins une fausse alerte en faisant k tests indépendants sans effet.
+
+    Formule : 1 − (1 − α)^k. Chaque test « passe » sans alerte avec la probabilité 1 − α ;
+    tous les k passent avec (1 − α)^k ; le reste, c'est au moins une alerte.
+    Exemple : family_false_alarm_pct(0.05, 20) -> 64,2 %
+    """
+    if k < 1:
+        raise ValueError("k doit être ≥ 1")
+    return float(100 * (1 - (1 - alpha) ** k))

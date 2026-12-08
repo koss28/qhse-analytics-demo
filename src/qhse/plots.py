@@ -452,6 +452,7 @@ def column_chart(
     highlight: Sequence[str] = (),
     value_format: str = ",.2f",
     height: int = 280,
+    show_values: bool = True,
 ) -> go.Figure:
     """Colonnes verticales dans l'ORDRE donné (jours de la semaine, mois…), valeur au-dessus.
 
@@ -459,13 +460,15 @@ def column_chart(
     Règles : colonnes grises (MUTED), celles de `highlight` en couleur principale ;
     ≤ 24 px de large conseillé (bargap du style), bout arrondi.
 
+    show_values=False : pas de valeur au-dessus (beaucoup de colonnes : l'infobulle suffit).
     Exemple : column_chart(["lundi", …, "vendredi"], taux, "blessures par jour")
     """
     labels = list(labels)
     colors = [PRIMARY if label in set(highlight) else MUTED for label in labels]
     fig = go.Figure(go.Bar(
         x=labels, y=[float(v) for v in values], marker=dict(color=colors, cornerradius=4),
-        text=[f"{v:{value_format}}".replace(",", " ").replace(".", ",") for v in values],
+        text=([f"{v:{value_format}}".replace(",", " ").replace(".", ",") for v in values]
+              if show_values else None),
         textposition="outside", textfont=dict(color=TEXT_SECONDARY, size=12), cliponaxis=False,
         hovertemplate="%{x} : %{y}<extra></extra>",
     ))

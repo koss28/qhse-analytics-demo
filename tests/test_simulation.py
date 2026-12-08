@@ -13,6 +13,7 @@ from qhse.simulation import (
     simulate_defectives,
     simulate_detection_rate,
     simulate_normal,
+    simulate_null_p_values,
     simulate_process_change,
     simulate_shape,
     simulate_subgroups,
@@ -188,3 +189,18 @@ def test_simulate_detection_rate_false_alarms_and_power():
     weak = simulate_detection_rate(10, 1.5, 3.0)
     strong = simulate_detection_rate(100, 1.5, 3.0)
     assert weak < 30 < 90 < strong  # plus de pièces, plus de puissance
+
+
+def test_simulate_null_p_values_shape_and_seed():
+    p = simulate_null_p_values(20, 10, runs=3)
+    assert p.shape == (3, 20) and ((p > 0) & (p < 1)).all()
+    assert np.array_equal(p, simulate_null_p_values(20, 10, runs=3))
+    with pytest.raises(ValueError):
+        simulate_null_p_values(0, 10)
+
+
+def test_simulate_null_p_values_uniform_under_noise():
+    # sans effet, la p-value est uniforme : ≈ 5 % des tests sous 0,05
+    p = simulate_null_p_values(50, 20, runs=200)
+    assert (p < 0.05).mean() == pytest.approx(0.05, abs=0.01)
+    assert (p < 0.05).any(axis=1).mean() > 0.8  # 1 − 0,95^50 ≈ 92 %

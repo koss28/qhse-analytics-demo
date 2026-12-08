@@ -177,3 +177,8 @@ def test_ci_ranking():
     assert list(fig.layout.yaxis.categoryarray) == ["M12", "M01"]  # le premier en haut
     plain = plots.ci_ranking(["a"], [1.0], [0.5], [1.5])
     assert plain.data[0].line.color == plots.PRIMARY
+
+
+def test_column_chart_without_values():
+    fig = plots.column_chart(["a", "b"], [0.3, 0.1], "p", show_values=False)
+    assert fig.data[0].text is None

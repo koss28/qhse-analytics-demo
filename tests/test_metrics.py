@@ -8,6 +8,7 @@ import pytest
 
 from qhse.metrics import (
     WEEKDAYS,
+    bonferroni_alpha,
     correlation,
     coverage_pct,
     critical_value,
@@ -15,6 +16,7 @@ from qhse.metrics import (
     event_study,
     events_per_intervention,
     expected_out_of_tolerance_pct,
+    family_false_alarm_pct,
     group_dispersion,
     hourly_counts,
     hours_into_shift,
@@ -389,3 +391,17 @@ def test_events_per_intervention_window():
     assert list(events_per_intervention(interventions, events)) == [1, 0, 0]
     # + 24 h : l'événement du lendemain 09:00 compte, celui du 6 non
     assert list(events_per_intervention(interventions, events, 24)) == [2, 0, 0]
+
+
+def test_bonferroni_alpha():
+    assert bonferroni_alpha(0.05, 20) == pytest.approx(0.0025)
+    assert bonferroni_alpha(0.05, 1) == 0.05
+    with pytest.raises(ValueError):
+        bonferroni_alpha(0.05, 0)
+
+
+def test_family_false_alarm_pct():
+    assert family_false_alarm_pct(0.05, 1) == pytest.approx(5.0)
+    assert family_false_alarm_pct(0.05, 20) == pytest.approx(64.15, abs=0.01)
+    # avec Bonferroni, le risque de la famille reste sous α
+    assert family_false_alarm_pct(bonferroni_alpha(0.05, 20), 20) < 5.0
