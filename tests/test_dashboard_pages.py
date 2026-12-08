@@ -408,3 +408,19 @@ def test_chapter8_p_chart_and_fisher_warning():
     assert _metric(at, "χ² avant / après (cumulé)") == "< 0,001"
     at.select_slider[0].set_value(200).run()  # attendus < 5 : Fisher
     assert any("Fisher" in w.value for w in at.warning)
+
+
+def test_chapter8_application_scenarios_5_7_10_12():
+    at = run_page(get_chapter(8).path)
+    # 7 : la carte p sonne pendant les 8 semaines du nouveau fournisseur, et seulement là
+    assert _metric(at, "Semaines hors limites").startswith("8 / ")
+    before, after = (float(v.replace(" %", "").replace(",", "."))
+                     for v in _metric(at, "Bavures, 8 semaines avant → après").split(" → "))
+    assert after > 3 * before
+    texts = " ".join(m.value for m in at.markdown)
+    # 12 : plus de défauts trouvés tard sans autocontrôle ; 5 : apprentissage, puis rattrapage
+    assert "des défauts de M09 et M10 sont trouvés tard" in texts
+    assert "plus d'écart démontrable" in texts
+    # 10 : χ² sur 9 groupes, 8 degrés de liberté
+    assert "pour 8 degrés de liberté" in texts
+    assert "p-value minuscule" in at.warning[-1].value

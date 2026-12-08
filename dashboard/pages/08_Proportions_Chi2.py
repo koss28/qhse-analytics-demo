@@ -4,15 +4,28 @@ Question : le nouveau fournisseur de barres donne-t-il plus de bavures ?
 Calculs : qhse.metrics (comparaison de deux proportions, χ², pièces nécessaires),
 qhse.simulation (pièces mauvaises de deux fournisseurs, taux de détection, pièces par équipe),
 qhse.spc (carte p), qhse.plots.
-Données (bloc 4, session S34) : défauts par type et par étape de détection, rapports d'équipe.
+Données : défauts par type et par étape de détection, rapports d'équipe, embauches,
+changements d'outil (operator_interventions).
 """
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_tables
 from qhse import plots
-from qhse.metrics import pieces_needed_two_proportions, proportion_ci, two_proportion_test
+from qhse.generate.scenarios import shifts_since_tool_change
+from qhse.metrics import (
+    chi2_test,
+    late_detection_share,
+    pieces_needed_two_proportions,
+    proportion_ci,
+    scrap_by_group,
+    seniority_period,
+    two_proportion_test,
+    week_start,
+)
 from qhse.simulation import (
     simulate_defectives,
     simulate_proportion_detection_rate,
@@ -22,6 +35,8 @@ from qhse.spc import p_chart
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     fr_p,
@@ -37,6 +52,47 @@ ALPHA = 0.05
 POWER = 0.8          # « 80 % de chances de voir l'effet » : la puissance visée d'habitude
 N_RUNS = 2000        # comparaisons simulées pour le taux de détection
 N_SHIFTS, CHANGE_AT = 40, 20   # carte p : 40 équipes, nouveau fournisseur à partir de la 21e
+# Application : faits connus de l'atelier (achats, RH, équipement), pas des paramètres du générateur
+SUPPLIER_CHANGE = pd.Timestamp("2025-02-03")   # 1re livraison du nouveau fournisseur de barres
+COMPARE_WINDOW = pd.Timedelta(weeks=8)         # « deux mois » avant / après, pour le χ²
+UNMEASURED = ["M09", "M10"]                    # fraiseuses sans mesure de Ø1 / Ø2 au poste
+UNMEASURED_LABEL, OTHER_MACHINES = " et ".join(UNMEASURED), "autres machines"
+NEW_OPERATOR, NEW_OPERATOR_POST = "E041", "M07"
+OTHER_OPERATORS = "autres opérateurs"
+MAX_SINCE_TOOL = 8                             # « 8 équipes ou plus » : peu d'outils durent plus
+WEAR_EXCLUDED = ["M07", "M12"]                 # rebut dominé par une autre cause (ch. 4 et 5)
+
+
+@st.cache_data(show_spinner=False)
+def workshop_tables() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Les quatre tableaux du bloc 4 (bavures par semaine, défauts tardifs, ancienneté, usure)."""
+    t = load_tables()
+    reports, defects, posts = t["shift_reports"], t["defect_counts"], t["workstations"]
+    by_report = reports.set_index("report_id")
+    # A. Bavures à l'ébavurage, par semaine
+    deburring = posts.loc[posts["ws_type"] == "ebavurage", "workstation_id"]
+    eb = by_report[by_report["workstation_id"].isin(deburring)]
+    supplier = scrap_by_group(reports, defects, week_start(eb["date"]), "BAV")
+    # B. Défauts trouvés tard : machines sans autocontrôle contre les autres
+    machines = posts.loc[posts["ws_type"] == "machine", "workstation_id"]
+    groups = pd.Series(np.where(machines.isin(UNMEASURED), UNMEASURED_LABEL, OTHER_MACHINES),
+                       index=machines.to_numpy())
+    late = late_detection_share(defects, groups).loc[[OTHER_MACHINES, UNMEASURED_LABEL]]
+    # C. Nouvel opérateur : tranches d'ancienneté, et les autres opérateurs du poste
+    hire = pd.Timestamp(t["employees"].set_index("employee_id").loc[NEW_OPERATOR, "hire_date"])
+    post = by_report[by_report["workstation_id"] == NEW_OPERATOR_POST]
+    mine = post["employee_id"] == NEW_OPERATOR
+    period = seniority_period(post.loc[mine, "date"], hire)
+    order = [c for c in period.cat.categories if (period == c).any()]  # ordre de l'ancienneté
+    labels = pd.concat([period.astype(str),
+                        pd.Series(OTHER_OPERATORS, index=post.index[~mine])])
+    newcomer = scrap_by_group(reports, defects, labels).loc[[*order, OTHER_OPERATORS]]
+    newcomer.attrs["hire"] = hire
+    # D. Usure d'outil : équipes depuis le dernier changement d'outil
+    tooled = [m for m in machines if m not in WEAR_EXCLUDED]
+    since = shifts_since_tool_change(reports, t["operator_interventions"], tooled)
+    wear = scrap_by_group(reports, defects, since.clip(upper=MAX_SINCE_TOOL))
+    return supplier, late, newcomer, wear
 
 
 def pct(p: float, decimals: int = 1) -> str:
@@ -199,8 +255,127 @@ st.markdown(
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : le nouveau fournisseur et les bavures, les défauts trouvés tard "
-        "sur les postes sans autocontrôle, le nouvel opérateur, et la carte p du rebut après "
-        "un changement d'outil.")
+supplier, unmeasured_late, newcomer, wear = workshop_tables()
+
+# A. Nouveau fournisseur : carte p hebdomadaire des bavures à l'ébavurage
+st.markdown("##### Nouveau fournisseur : la carte p des bavures")
+st.markdown(
+    f"Pièces avec bavures (BAV) trouvées à l'ébavurage, semaine par semaine "
+    f"({fr(supplier['produced'].sum(), 0)} pièces en 2 ans). Les limites sont calculées sur "
+    f"les semaines **avant** la première livraison du nouveau fournisseur "
+    f"({SUPPLIER_CHANGE.strftime('%d/%m/%Y')}) ; elles sont plus larges les semaines où "
+    "l'atelier a peu produit (congés)."
+)
+reference = int((supplier.index < SUPPLIER_CHANGE).sum())
+weekly, p_bar_bav = p_chart(supplier["defects"], supplier["produced"], reference=reference)
+fig = plots.control_chart(supplier.index, 100 * weekly["p"], 100 * p_bar_bav,
+                          100 * weekly["lcl"], 100 * weekly["ucl"], "% de pièces avec bavures",
+                          out=weekly["out"], center_label="p̄", x_title="semaine")
+show_chart(fig)
+alarm_weeks = supplier.index[weekly["out"].to_numpy()]
+before = supplier[(supplier.index >= SUPPLIER_CHANGE - COMPARE_WINDOW)
+                  & (supplier.index < SUPPLIER_CHANGE)]
+after = supplier[(supplier.index >= SUPPLIER_CHANGE)
+                 & (supplier.index < SUPPLIER_CHANGE + COMPARE_WINDOW)]
+bav_test = two_proportion_test(int(before["defects"].sum()), int(before["produced"].sum()),
+                               int(after["defects"].sum()), int(after["produced"].sum()))
+cols = st.columns(3)
+cols[0].metric("Semaines hors limites", f"{len(alarm_weeks)} / {len(supplier)}",
+               help=(f"du {alarm_weeks[0].strftime('%d/%m/%Y')} au "
+                     f"{alarm_weeks[-1].strftime('%d/%m/%Y')}" if len(alarm_weeks) else None))
+cols[1].metric("Bavures, 8 semaines avant → après", f"{pct(bav_test['p_a'], 2)} → "
+               f"{pct(bav_test['p_b'], 2)}", help=f"× {fr(bav_test['ratio'], 1)}")
+cols[2].metric("p-value (χ²)", fr_p(bav_test["p_value"]))
+st.markdown(
+    f"Le taux de bavures est multiplié par **{fr(bav_test['ratio'], 1)}** dès la première "
+    f"semaine, et la carte sonne **{len(alarm_weeks)} semaines de suite**, puis revient dans "
+    "ses limites : sans aucune fausse alerte le reste des deux ans. La carte dit **quand** "
+    "et **combien de temps** ; le χ² confirme l'écart. Que le fournisseur en soit la cause, "
+    "c'est l'explication la plus simple (même date, même défaut) ; elle se vérifie sur les "
+    "barres elles-mêmes (bavures à la coupe, état de surface)."
+)
+
+# B. Postes sans autocontrôle : défauts trouvés tard
+st.markdown("##### Sans autocontrôle : des défauts trouvés plus tard ?")
+st.markdown(
+    f"Les fraiseuses {UNMEASURED_LABEL} ne mesurent pas Ø1 / Ø2 au poste. Parmi tous les "
+    "défauts des machines, quelle part n'est découverte qu'au **contrôle final** ou chez le "
+    "**client** ?"
+)
+late_test = two_proportion_test(
+    int(unmeasured_late.loc[OTHER_MACHINES, "late"]),
+    int(unmeasured_late.loc[OTHER_MACHINES, "defects"]),
+    int(unmeasured_late.loc[UNMEASURED_LABEL, "late"]),
+    int(unmeasured_late.loc[UNMEASURED_LABEL, "defects"]))
+late_ci = [proportion_ci(row["late"], row["defects"]) for _, row in unmeasured_late.iterrows()]
+show_chart(plots.ci_ranking(
+    unmeasured_late.index, unmeasured_late["pct"], [100 * c["low"] for c in late_ci],
+    [100 * c["high"] for c in late_ci], "% des défauts trouvés tard (fourchette à 95 %)",
+    highlight=[UNMEASURED_LABEL]))
+st.markdown(
+    f"**{pct(late_test['p_b'])}** des défauts de {UNMEASURED_LABEL} sont trouvés tard, "
+    f"contre **{pct(late_test['p_a'])}** sur les autres machines (× "
+    f"{fr(late_test['ratio'], 1)}, p {fr_p(late_test['p_value'])}). Le contrôle au poste "
+    "arrête les défauts là où ils coûtent le moins : une pièce, au lieu d'un tri au contrôle "
+    "final ou d'une réclamation client (le coût est chiffré au chapitre « coût »)."
+)
+
+# C. Nouvel opérateur : le rebut selon l'ancienneté
+st.markdown(f"##### Nouvel opérateur : {NEW_OPERATOR} sur {NEW_OPERATOR_POST}")
+st.markdown(
+    f"Embauche de {NEW_OPERATOR} le {newcomer.attrs['hire'].strftime('%d/%m/%Y')} sur "
+    f"{NEW_OPERATOR_POST}. Son rebut (défauts déclarés au poste), tranche d'ancienneté par "
+    "tranche d'ancienneté, comparé aux autres opérateurs du même poste :"
+)
+newcomer_ci = [proportion_ci(row["defects"], row["produced"]) for _, row in newcomer.iterrows()]
+show_chart(plots.ci_ranking(
+    newcomer.index, newcomer["pct"], [100 * c["low"] for c in newcomer_ci],
+    [100 * c["high"] for c in newcomer_ci], "% de rebut (fourchette à 95 %)",
+    highlight=[label for label in newcomer.index if label != OTHER_OPERATORS]))
+others = newcomer.loc[OTHER_OPERATORS]
+first, last = newcomer.index[0], newcomer.index[-2]
+start_test = two_proportion_test(int(others["defects"]), int(others["produced"]),
+                                 int(newcomer.loc[first, "defects"]),
+                                 int(newcomer.loc[first, "produced"]))
+late_period = two_proportion_test(int(others["defects"]), int(others["produced"]),
+                                  int(newcomer.loc[last, "defects"]),
+                                  int(newcomer.loc[last, "produced"]))
+st.markdown(
+    f"- **{first}** : {pct(start_test['p_b'])} contre {pct(start_test['p_a'])} pour les "
+    f"autres (× {fr(start_test['ratio'], 1)}, p {fr_p(start_test['p_value'])}).\n"
+    f"- **{last}** : {pct(late_period['p_b'])}, p = {fr_p(late_period['p_value'])} : "
+    + ("plus d'écart démontrable avec les autres." if late_period["p_value"] >= ALPHA
+       else "l'écart reste démontrable.")
+    + "\n\nC'est une **courbe d'apprentissage**, pas un « mauvais opérateur » : la question "
+    "utile est la durée et l'accompagnement de la formation (la forme de la courbe : "
+    "chapitre 10)."
+)
+
+# D. Usure d'outil : χ² sur plus de deux groupes
+st.markdown("##### Usure d'outil : le χ² sur plusieurs groupes")
+st.markdown(
+    "Sur les tours et fraiseuses (sauf M07 et M12, dont le rebut a d'autres causes : chapitres "
+    "4 et 5), chaque équipe est classée selon le nombre d'équipes écoulées depuis le dernier "
+    f"changement d'outil (0 = outil neuf ; {MAX_SINCE_TOOL} = {MAX_SINCE_TOOL} ou plus)."
+)
+show_chart(plots.column_chart([str(s) for s in wear.index], wear["pct"], "% de rebut",
+                              highlight=[str(wear.index[-1])]))
+wear_test = chi2_test(np.column_stack([wear["defects"], wear["produced"] - wear["defects"]]))
+st.markdown(
+    f"Tableau {len(wear)} groupes × (mauvaises, bonnes) : χ² = {fr(wear_test['chi2'], 0)} "
+    f"pour {wear_test['dof']} degrés de liberté, p {fr_p(wear_test['p_value'])}. Le rebut passe "
+    f"de **{pct(wear['pct'].iloc[0] / 100, 2)}** avec un outil neuf à "
+    f"**{pct(wear['pct'].iloc[-1] / 100, 2)}** après {MAX_SINCE_TOOL} équipes. Le χ² dit "
+    "seulement « les groupes ne sont pas pareils » ; la régularité de la montée (combien de "
+    "rebut en plus par équipe) se mesure par une pente : chapitre 10."
+)
+data_note()
+common_mistake(
+    f"Croire qu'une p-value minuscule prouve un effet **important**. Ici, "
+    f"{fr(wear['produced'].sum() / 1e6, 1)} millions de pièces : entre deux groupes d'un "
+    "million de pièces, même 0,80 % contre 0,85 % serait « significatif ». Le χ² répond à "
+    "« est-ce le hasard ? », jamais à « est-ce grave ? » : pour décider, regarder les "
+    "**taux** et le **ratio** (ici, le rebut double avant le changement d'outil)."
+)
 
 footer(CHAPTER)
