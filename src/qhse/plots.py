@@ -470,3 +470,46 @@ def column_chart(
         hovertemplate="%{x} : %{y}<extra></extra>",
     ))
     return style_figure(fig, "", y_title, height)
+
+
+def interval_chart(
+    centers: Sequence[float],
+    lows: Sequence[float],
+    highs: Sequence[float],
+    hit: Sequence[bool],
+    reference: float,
+    reference_label: str = "vraie valeur",
+    y_title: str = "",
+    x_title: str = "échantillon",
+    height: int = 320,
+) -> go.Figure:
+    """Intervalles verticaux côte à côte (un par échantillon) et la vraie valeur en ligne.
+
+    Règles : intervalle qui contient la vraie valeur en PRIMARY ; celui qui la manque en
+    CRITICAL (c'est l'événement à voir) ; point = centre (moyenne de l'échantillon) ;
+    ligne horizontale grise nommée = vraie valeur ; légende des deux cas.
+
+    Entrée : centres, bornes basses et hautes, masque « contient », vraie valeur, libellés.
+    Exemple : interval_chart(ci["mean"], ci["low"], ci["high"], hit, 0.0, "vraie moyenne μ")
+    """
+    centers, lows, highs = (np.asarray(v, dtype=float) for v in (centers, lows, highs))
+    hit = np.asarray(hit, dtype=bool)
+    x = np.arange(1, len(centers) + 1)
+    fig = go.Figure()
+    for mask, name, color in ((hit, "contient la vraie valeur", PRIMARY),
+                              (~hit, "la manque", CRITICAL)):
+        if not mask.any():
+            continue
+        # segments verticaux en une seule trace : (x, bas), (x, haut), coupure
+        seg_x = np.repeat(x[mask], 3).astype(float)
+        seg_y = np.column_stack([lows[mask], highs[mask], np.full(mask.sum(), np.nan)]).ravel()
+        seg_x[2::3] = np.nan
+        fig.add_trace(go.Scatter(x=seg_x, y=seg_y, mode="lines", name=name, legendgroup=name,
+                                 line=dict(color=color, width=LINE_WIDTH), hoverinfo="skip"))
+        fig.add_trace(go.Scatter(
+            x=x[mask], y=centers[mask], mode="markers", name=name, legendgroup=name,
+            showlegend=False, marker=dict(size=6, color=color),
+            hovertemplate="échantillon %{x}<br>moyenne %{y:.2f}<extra></extra>"))
+    fig = style_figure(fig, x_title, y_title, height, legend=True)
+    add_center(fig, reference, reference_label, axis="y")
+    return fig

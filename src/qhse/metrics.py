@@ -340,3 +340,98 @@ def weekday_profile(event_times: pd.Series, working_days: pd.Series) -> tuple[pd
     table["per_day"] = table["events"] / table["days"]
     table.insert(0, "day", WEEKDAYS)
     return table.reset_index(drop=True), correlation(weekday + 1, counts.to_numpy(), "spearman")
+
+
+# --- Intervalle de confiance (chapitre 6) -----------------------------------------------------
+
+CI_METHODS = ("t", "z")
+
+
+def critical_value(level: float, n: int, method: str = "t") -> float:
+    """Le « nombre d'écarts-types » à prendre de chaque côté pour un niveau de confiance donné.
+
+    Règles :
+      - "z" : loi normale, ne dépend pas de n (95 % -> 1,96) ;
+      - "t" : loi de Student à n − 1 degrés de liberté. Avec peu de pièces, s (l'écart-type
+              estimé) peut tomber trop petit par hasard : t est plus grand que z pour
+              compenser (n = 5, 95 % -> 2,78). Quand n grandit, t se rapproche de z.
+
+    Entrée : niveau entre 0 et 1 (0,95), nombre de mesures n ≥ 2, méthode.
+    Sortie : valeur critique (> 0).
+    Exemple : critical_value(0.95, 5) -> 2.776 ; critical_value(0.95, 5, "z") -> 1.960
+    """
+    from scipy.stats import t as student
+
+    if not 0 < level < 1:
+        raise ValueError("level doit être entre 0 et 1 (ex. 0.95)")
+    if method not in CI_METHODS:
+        raise ValueError(f"méthode inconnue : {method!r} ({', '.join(CI_METHODS)})")
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    tail = (1 + level) / 2  # ex. 0,975 : 2,5 % de chaque côté
+    return float(norm.ppf(tail) if method == "z" else student.ppf(tail, n - 1))
+
+
+def mean_ci(values: Sequence[float] | np.ndarray, level: float = 0.95,
+            method: str = "t") -> dict[str, float]:
+    """Intervalle de confiance de la MOYENNE d'une machine, à partir de quelques pièces.
+
+    Formule : x̄ ± c · s / √n, c = critical_value(level, n, method).
+      - s / √n : dispersion de la moyenne (chapitre 3), avec s estimé sur les pièces ;
+      - c : combien de ces écarts on prend de chaque côté (t, ou z par erreur).
+    Lecture : si on refaisait l'échantillonnage souvent, `level` (95 %) des intervalles ainsi
+    construits contiendraient la vraie moyenne.
+
+    Règles : NaN ignorés ; moins de 2 valeurs -> bornes NaN.
+    Entrée : mesures, niveau, méthode ("t" par défaut, "z" pour montrer l'erreur).
+    Sortie : {"n", "mean", "low", "high", "half_width"}.
+    Exemple : mean_ci([10, 12, 11, 13, 9]) -> moyenne 11, ± 1,96 (t à 4 ddl : 2,776 × 1,58 / √5).
+    """
+    x = np.asarray(values, dtype=float)
+    x = x[~np.isnan(x)]
+    n = len(x)
+    if n < 2:
+        nan = float("nan")
+        return {"n": n, "mean": float(x.mean()) if n else nan, "low": nan, "high": nan,
+                "half_width": nan}
+    half = critical_value(level, n, method) * x.std(ddof=1) / np.sqrt(n)
+    mean = float(x.mean())
+    return {"n": n, "mean": mean, "low": float(mean - half), "high": float(mean + half),
+            "half_width": float(half)}
+
+
+def mean_ci_table(samples: np.ndarray, level: float = 0.95, method: str = "t") -> pd.DataFrame:
+    """mean_ci pour chaque LIGNE d'un tableau (un échantillon par ligne), en une fois.
+
+    Entrée : tableau (k échantillons, n mesures), niveau, méthode.
+    Sortie : DataFrame de k lignes : mean, low, high.
+    Exemple : mean_ci_table(simulate_subgroups(50, 5, sigma=3.0)) -> 50 intervalles.
+    """
+    samples = np.asarray(samples, dtype=float)
+    n = samples.shape[1]
+    mean = samples.mean(axis=1)
+    half = critical_value(level, n, method) * samples.std(axis=1, ddof=1) / np.sqrt(n)
+    return pd.DataFrame({"mean": mean, "low": mean - half, "high": mean + half})
+
+
+def coverage_pct(intervals: pd.DataFrame, true_value: float) -> float:
+    """Pourcentage des intervalles (colonnes low, high) qui contiennent la vraie valeur."""
+    hit = (intervals["low"] <= true_value) & (intervals["high"] >= true_value)
+    return float(100 * hit.mean())
+
+
+def t_vs_normal_density(grid: Sequence[float], n: int) -> pd.DataFrame:
+    """Hauteur des courbes de Student (n − 1 degrés de liberté) et de la loi normale.
+
+    Pour le dessin du chapitre 6 : la courbe de Student est plus basse au centre et plus
+    haute sur les bords (« bords épais ») ; elle rejoint la normale quand n grandit.
+
+    Entrée : abscisses (en écarts-types), nombre de mesures n ≥ 2.
+    Sortie : DataFrame : x, student, normal.
+    """
+    from scipy.stats import t as student
+
+    if n < 2:
+        raise ValueError("n doit être ≥ 2")
+    x = np.asarray(grid, dtype=float)
+    return pd.DataFrame({"x": x, "student": student.pdf(x, n - 1), "normal": norm.pdf(x)})

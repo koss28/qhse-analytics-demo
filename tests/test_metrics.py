@@ -9,16 +9,21 @@ import pytest
 from qhse.metrics import (
     WEEKDAYS,
     correlation,
+    coverage_pct,
+    critical_value,
     daily_scrap,
     event_study,
     expected_out_of_tolerance_pct,
     group_dispersion,
     linear_residuals,
+    mean_ci,
+    mean_ci_table,
     out_of_tolerance_pct,
     partial_correlation,
     scrap_rate_pct,
     skewness,
     summary_stats,
+    t_vs_normal_density,
     weekday_profile,
 )
 
@@ -218,3 +223,48 @@ def test_weekday_profile_divides_by_worked_days():
     assert list(table["events"]) == [1, 0, 0, 0, 2]
     assert table.loc[0, "per_day"] == 1.0 and table.loc[4, "per_day"] == 1.0
     assert -1 <= r <= 1
+
+
+# --- Intervalle de confiance (chapitre 6) ------------------------------------------------------
+
+
+def test_critical_value():
+    assert critical_value(0.95, 5) == pytest.approx(2.776, abs=1e-3)  # table de Student, 4 ddl
+    assert critical_value(0.95, 5, "z") == pytest.approx(1.960, abs=1e-3)
+    assert critical_value(0.99, 1000) == pytest.approx(critical_value(0.99, 2, "z"), abs=0.01)
+    assert critical_value(0.95, 3) > critical_value(0.95, 10) > critical_value(0.95, 10, "z")
+    with pytest.raises(ValueError):
+        critical_value(95, 5)
+    with pytest.raises(ValueError):
+        critical_value(0.95, 1)
+    with pytest.raises(ValueError):
+        critical_value(0.95, 5, "w")
+
+
+def test_mean_ci():
+    ci = mean_ci([10, 12, 11, 13, 9])
+    assert ci["mean"] == 11.0 and ci["n"] == 5
+    half = 2.776445 * math.sqrt(2.5) / math.sqrt(5)  # s = √2,5
+    assert ci["half_width"] == pytest.approx(half, rel=1e-5)
+    assert (ci["low"], ci["high"]) == pytest.approx((11 - half, 11 + half), rel=1e-6)
+    assert mean_ci([10, 12, 11, 13, 9], method="z")["half_width"] < half  # z : trop étroit
+    assert math.isnan(mean_ci([5.0])["low"])
+
+
+def test_mean_ci_table_and_coverage():
+    rng = np.random.default_rng(42)
+    samples = rng.normal(0, 3, (20_000, 3))
+    t_cov = coverage_pct(mean_ci_table(samples, 0.95, "t"), 0.0)
+    z_cov = coverage_pct(mean_ci_table(samples, 0.95, "z"), 0.0)
+    assert t_cov == pytest.approx(95, abs=0.6)  # la promesse est tenue
+    assert z_cov == pytest.approx(80, abs=1.5)  # n = 3 : z promet 95 %, tient ~80 %
+    one = mean_ci_table(samples[:1], 0.95)
+    assert one.loc[0, "low"] == pytest.approx(mean_ci(samples[0])["low"])
+
+
+def test_t_vs_normal_density():
+    d = t_vs_normal_density([0.0, 3.0], 3)
+    assert d.loc[0, "student"] < d.loc[0, "normal"]  # plus basse au centre
+    assert d.loc[1, "student"] > d.loc[1, "normal"]  # bords plus épais
+    with pytest.raises(ValueError):
+        t_vs_normal_density([0.0], 1)

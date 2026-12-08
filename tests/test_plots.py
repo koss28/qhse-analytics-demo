@@ -154,3 +154,14 @@ def test_column_chart_keeps_order():
     assert list(bar.x) == ["lundi", "mardi", "vendredi"]  # pas de tri : l'ordre a un sens
     assert list(bar.marker.color) == [plots.MUTED, plots.MUTED, plots.PRIMARY]
     assert bar.text[0] == "0,30"
+
+
+
+def test_interval_chart():
+    fig = plots.interval_chart([0.0, 2.0], [-1.0, 1.5], [1.0, 2.5], [True, False], 0.0, "μ")
+    lines = [t for t in fig.data if t.mode == "lines"]
+    assert [t.line.color for t in lines] == [plots.PRIMARY, plots.CRITICAL]
+    assert list(lines[1].y[:2]) == [1.5, 2.5]  # segment de l'intervalle manqué
+    assert fig.layout.annotations[0].text == "μ"
+    all_hit = plots.interval_chart([0.0], [-1.0], [1.0], [True], 0.0)
+    assert len(all_hit.data) == 2  # pas de trace vide « la manque »
