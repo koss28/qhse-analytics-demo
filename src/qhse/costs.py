@@ -135,3 +135,20 @@ def stage_costs(counts: Mapping[str, float], unit_cost: float,
 def share_pct(part: float, total: float) -> float:
     """Part en % (NaN si le total est nul). Exemple : share_pct(1, 4) -> 25.0."""
     return float(100 * part / total) if total else float(np.nan)
+
+
+def attributable_cost(costs: pd.Series, x: pd.Series, slope: float,
+                      intercept: float) -> float:
+    """Part d'un coût due à un facteur, d'après une droite de régression (chapitre 10).
+
+    Idée : si le rebut vaut intercept + slope · x (x = équipes depuis le changement d'outil),
+    la part due au facteur dans une équipe est slope · x / (intercept + slope · x) : à x = 0
+    (outil neuf), rien n'est dû à l'usure. On applique cette part au coût de chaque équipe.
+    Règles : part bornée entre 0 et 1 ; index commun à costs et x (équipes absentes de
+    costs -> coût 0).
+    Entrée : coût par équipe (€), x par équipe, pente et ordonnée de la droite.
+    Sortie : euros dus au facteur.
+    Exemple : coût 10 € à x = 6, droite 0,6 + 0,075 x -> part 0,43 -> 4,3 €.
+    """
+    share = (slope * x / (intercept + slope * x)).clip(0, 1)
+    return float((costs.reindex(x.index, fill_value=0.0) * share).sum())

@@ -7,6 +7,7 @@ import pytest
 
 from qhse.costs import (
     STAGES,
+    attributable_cost,
     defect_costs,
     downtime_costs,
     monthly_costs,
@@ -87,3 +88,10 @@ def test_stage_costs_and_share():
     euros = stage_costs({"au_poste": 90, "client": 1}, 2.0, FACTORS)
     assert euros.to_dict() == {"au_poste": 180.0, "client": 20.0}
     assert share_pct(1, 4) == 25.0 and math.isnan(share_pct(1, 0))
+
+
+def test_attributable_cost_docstring_example():
+    x = pd.Series([0.0, 6.0], index=[1, 2])
+    costs = pd.Series([5.0, 10.0], index=[1, 2])
+    assert attributable_cost(costs, x, 0.075, 0.6) == pytest.approx(10 * 0.45 / 1.05)
+    assert attributable_cost(pd.Series(dtype=float), x, 0.075, 0.6) == 0  # coût absent : 0

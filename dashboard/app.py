@@ -7,9 +7,11 @@ Les chapitres sont les fichiers de dashboard/pages/ ; leur liste est dans chapte
 
 import streamlit as st
 
-from chapters import CHAPTERS
+from chapters import CHAPTERS, PAGES_DIR
 from loader import load_tables
 from ui import APP_TITLE, BLOCKS, REPO_URL, page_link, page_setup
+
+SYNTHESIS_PAGE = PAGES_DIR / "14_Synthese_direction.py"  # page hors chapitres
 
 page_setup("Accueil")
 
@@ -45,6 +47,9 @@ for chapter in CHAPTERS:
         st.caption(chapter.question)
     else:
         st.markdown(f"**{label}** · _à venir_  \n{chapter.question}")
+if SYNTHESIS_PAGE.exists():
+    page_link("pages/14_Synthese_direction.py", "Synthèse pour la direction", "📄")
+    st.caption("Cinq constats chiffrés, cinq actions : le guide résumé en une page.")
 
 # --- C. Les données ----------------------------------------------------------------------
 st.subheader("Les données : l'atelier MicroMéca Demo")

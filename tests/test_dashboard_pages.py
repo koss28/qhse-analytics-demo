@@ -571,3 +571,12 @@ def test_page13_simulation_and_verification_table():
     assert _metric(at, "Non étudiés") == "1"
     texts = " ".join(m.value for m in at.markdown)
     assert "**bien écarté**" in texts and "scénario 6 (fin de mois" in texts
+
+
+def test_page14_synthesis():
+    at = run_page(PAGES_DIR / "14_Synthese_direction.py")
+    assert "279,3 k€ par an" in at.info[0].value
+    texts = " ".join(m.value for m in at.markdown)
+    assert "**1. M12, la machine la plus chère** — **29,4 k€ par an**" in texts
+    assert "Non étudié : fin de mois" in texts
+    assert len(at.get("download_button")) == 1
