@@ -23,6 +23,7 @@ from qhse.simulation import (
     simulate_detection_rate,
     simulate_event_counts,
     simulate_gauge,
+    simulate_guide_runs,
     simulate_normal,
     simulate_null_p_values,
     simulate_process_change,
@@ -310,3 +311,14 @@ def test_simulate_defect_stages():
     assert simulate_defect_stages(50, 0.2, 0.1) == simulate_defect_stages(50, 0.2, 0.1)
     with pytest.raises(ValueError):
         simulate_defect_stages(10, 1.5, 0.1)
+
+
+def test_simulate_guide_runs():
+    runs = simulate_guide_runs(11, 0.8, 1, 0.05, runs=50_000)
+    assert runs["found"].mean() == pytest.approx(8.8, abs=0.05)
+    assert (runs["found"] == 11).mean() == pytest.approx(0.8**11, abs=0.01)
+    assert (runs["false_alarms"] > 0).mean() == pytest.approx(0.05, abs=0.005)
+    perfect = simulate_guide_runs(11, 1.0, 3, 0.0, runs=10)
+    assert (perfect["found"] == 11).all() and (perfect["false_alarms"] == 0).all()
+    with pytest.raises(ValueError):
+        simulate_guide_runs(11, 1.2, 1, 0.05)

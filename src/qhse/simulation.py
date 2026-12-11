@@ -480,3 +480,27 @@ def simulate_defect_stages(n: int, escape_share: float, client_share: float,
     client = rng.binomial(escaped, client_share)
     return {"au_poste": int(n - escaped), "controle_final": int(escaped - client),
             "client": int(client)}
+
+
+# --- Page 13 : vérification -------------------------------------------------------------------
+
+
+def simulate_guide_runs(n_real: int, power: float, n_decoys: int, alpha: float,
+                        runs: int = 2000, seed: int = 42) -> dict[str, np.ndarray]:
+    """Des milliers de « guides » qui cherchent n_real vrais effets et n_decoys leurres.
+
+    Modèle : chaque vrai effet est trouvé avec la probabilité `power` (la puissance du test,
+    chapitre 7) ; chaque leurre donne une fausse alerte avec la probabilité α. Tout est
+    indépendant : trouvés ~ binomiale(n_real, power), fausses alertes ~ binomiale(n_decoys, α).
+    Entrée : nombre de vrais effets, puissance (0 à 1), nombre de leurres, α, nombre de guides
+             simulés, graine.
+    Sortie : {"found": (runs,), "false_alarms": (runs,)} (entiers).
+    Exemple : simulate_guide_runs(11, 0.8, 1, 0.05) -> en moyenne 8,8 trouvés, 0,05 fausse alerte.
+    """
+    if not (0 <= power <= 1 and 0 <= alpha <= 1):
+        raise ValueError("power et alpha doivent être entre 0 et 1")
+    if n_real < 0 or n_decoys < 0 or runs < 1:
+        raise ValueError("n_real, n_decoys ≥ 0 et runs ≥ 1")
+    rng = np.random.default_rng(seed)
+    return {"found": rng.binomial(n_real, power, runs),
+            "false_alarms": rng.binomial(n_decoys, alpha, runs)}

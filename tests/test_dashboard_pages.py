@@ -558,3 +558,16 @@ def test_page12_application_costs():
     assert "- **M12** : 58,8 k€" in texts and "- **M10**" in texts and "- **M09**" in texts
     assert "pas de « 80/20 » marqué" in texts
     assert "M10, M09" in at.warning[-1].value
+
+
+def test_page13_simulation_and_verification_table():
+    at = run_page(get_chapter(13).path)
+    assert _metric(at, "Trouvés en moyenne") == "8,8 / 11"
+    assert _metric(at, "Au moins une fausse alerte") == "5 %"
+    at.slider[1].set_value(20).run()   # 20 leurres : une fausse alerte devient probable
+    assert _metric(at, "Au moins une fausse alerte") == "63 %"
+    # données : 10 trouvés sur 10 cherchés, leurre écarté, fin de mois non étudiée
+    assert _metric(at, "Trouvés") == "10 / 10" and _metric(at, "Fausses alertes") == "0"
+    assert _metric(at, "Non étudiés") == "1"
+    texts = " ".join(m.value for m in at.markdown)
+    assert "**bien écarté**" in texts and "scénario 6 (fin de mois" in texts
