@@ -453,3 +453,30 @@ def simulate_gauge(n: int, process_sigma: float, gauge_sigma: float, bias: float
     rng = np.random.default_rng(seed)
     true_values = rng.normal(process_mean, process_sigma, n)
     return true_values, true_values + bias + rng.normal(0, gauge_sigma, n)
+
+
+# --- Page 12 : coût de la non-qualité --------------------------------------------------------
+
+
+def simulate_defect_stages(n: int, escape_share: float, client_share: float,
+                           seed: int = 42) -> dict[str, int]:
+    """Où sont trouvées n pièces défectueuses : au poste, au contrôle final, chez le client.
+
+    Modèle (chaque pièce au hasard, indépendamment) :
+      A. avec la probabilité escape_share, le défaut ÉCHAPPE au poste (pas vu à l'autocontrôle) ;
+      B. une pièce échappée arrive chez le client avec la probabilité client_share, sinon le
+         contrôle final l'arrête.
+    Entrée : n ≥ 0, part échappée au poste (0 à 1), part des échappées qui passent le contrôle
+             final (0 à 1), graine.
+    Sortie : {"au_poste", "controle_final", "client"} (nombres de pièces, somme = n).
+    Exemple : simulate_defect_stages(1000, 0.10, 0.05) -> ≈ 900 / 95 / 5.
+    """
+    if n < 0:
+        raise ValueError("n doit être ≥ 0")
+    if not (0 <= escape_share <= 1 and 0 <= client_share <= 1):
+        raise ValueError("les parts doivent être entre 0 et 1")
+    rng = np.random.default_rng(seed)
+    escaped = rng.binomial(n, escape_share)
+    client = rng.binomial(escaped, client_share)
+    return {"au_poste": int(n - escaped), "controle_final": int(escaped - client),
+            "client": int(client)}

@@ -184,6 +184,17 @@ def test_07_cost_matches_pandas(db_path, t, cfg):
     assert df["cum_pct"].iloc[-1] == pytest.approx(100)
 
 
+def test_07_cost_matches_costs_module(db_path, t, cfg):
+    # même règle de coût en SQL (requête 07) et en Python (qhse.costs), poste par poste
+    from qhse.costs import defect_costs
+
+    sql = run("07", db_path).set_index("workstation_id")["cost_eur"]
+    costed = defect_costs(t["defect_counts"], t["shift_reports"], t["parts"],
+                          cfg["costs"]["detection_stage_factor"])
+    by_post = costed.groupby("origin_workstation_id")["cost_eur"].sum()
+    assert (sql - by_post.reindex(sql.index)).abs().max() <= 0.5  # SQL arrondi à l'euro
+
+
 def test_08_safety_pyramid(db_path, t):
     df = run("08", db_path)
     assert df["n"].sum() == len(t["safety_events"])

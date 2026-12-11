@@ -18,6 +18,7 @@ from qhse.simulation import (
     add_outliers,
     simulate_confounded,
     simulate_correlated,
+    simulate_defect_stages,
     simulate_defectives,
     simulate_detection_rate,
     simulate_event_counts,
@@ -297,3 +298,15 @@ def test_simulate_gauge_bias_and_repeatability():
         simulate_gauge(10, 0.0, 1.0)
     with pytest.raises(ValueError):
         simulate_gauge(10, 3.0, -1.0)
+
+
+def test_simulate_defect_stages():
+    counts = simulate_defect_stages(100_000, 0.10, 0.05)
+    assert sum(counts.values()) == 100_000
+    assert counts["au_poste"] == pytest.approx(90_000, rel=0.01)
+    assert counts["client"] == pytest.approx(500, rel=0.1)
+    assert simulate_defect_stages(1000, 0.0, 0.5) == {"au_poste": 1000, "controle_final": 0,
+                                                      "client": 0}
+    assert simulate_defect_stages(50, 0.2, 0.1) == simulate_defect_stages(50, 0.2, 0.1)
+    with pytest.raises(ValueError):
+        simulate_defect_stages(10, 1.5, 0.1)

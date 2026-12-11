@@ -536,3 +536,25 @@ def test_chapter11_application_controller_bias():
     assert "E018 : +0,07 µm" in texts
     assert _metric(at, "Refusées si E031 triait") == "1,84 %"
     assert "**confondus**" in at.warning[-1].value
+
+
+def test_page12_simulation_tipping_point():
+    at = run_page(get_chapter(12).path)
+    assert _metric(at, "Part des euros trouvés tard") == "29 %"
+    assert any("**moins de défauts** rapporte plus" in m.value for m in at.markdown)
+    at.slider[0].set_value(25).run()   # beaucoup de fuites : mieux trouver rapporte plus
+    at.slider[1].set_value(10).run()
+    assert any("**mieux trouver** rapporte plus" in m.value for m in at.markdown)
+
+
+def test_page12_application_costs():
+    at = run_page(get_chapter(12).path)
+    texts = " ".join(m.value for m in at.markdown)
+    assert _metric(at, "Non-qualité par mois (moyenne)") == "23 276 €"
+    assert "**559 k€**" in texts and "Les **arrêts** en font 58 %" in texts
+    assert "chez le client, 0,3 % des pièces pour 2,6 % des euros" in texts
+    assert "**26,2 k€**" in texts
+    # Pareto : M12 en tête, puis M10 et M09 (sans autocontrôle, scénario 12)
+    assert "- **M12** : 58,8 k€" in texts and "- **M10**" in texts and "- **M09**" in texts
+    assert "pas de « 80/20 » marqué" in texts
+    assert "M10, M09" in at.warning[-1].value
