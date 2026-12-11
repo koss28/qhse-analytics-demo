@@ -28,6 +28,7 @@ from qhse.spc import (
     control_rules,
     cpk_ci,
     diagnose,
+    gap_to_reference,
     gauge_ratio,
     gauge_verdict,
     means_dispersion,
@@ -493,3 +494,16 @@ def test_gauge_ratio_and_verdict():
         gauge_ratio(-1, -10, 10)
     with pytest.raises(ValueError):
         gauge_ratio(1, 10, -10)
+
+
+def test_gap_to_reference_docstring_example_and_missing_reference():
+    keys = ["post", "date", "shift"]
+    measures = pd.DataFrame({"post": ["M01", "M02"], "date": ["d1", "d1"],
+                             "shift": ["matin", "matin"], "um": [4.0, 1.0]}, index=[7, 8])
+    reference = pd.DataFrame({"post": ["M01", "M01", "M01"], "date": ["d1", "d1", "d1"],
+                              "shift": ["matin", "matin", "apres_midi"],
+                              "um": [1.0, 0.0, 9.0]})
+    gap = gap_to_reference(measures, reference, keys, "um")
+    assert gap.loc[7] == pytest.approx(3.5)   # 4 − moyenne(1, 0) ; l'après-midi n'entre pas
+    assert np.isnan(gap.loc[8])               # pas de référence pour M02
+    assert gap.index.tolist() == [7, 8]

@@ -1084,3 +1084,47 @@ def x_at(fit: dict, y: float) -> float:
     if fit["slope"] == 0:
         return float("inf")
     return float((y - fit["intercept"]) / fit["slope"])
+
+
+# --- Comparer plusieurs groupes : ANOVA (chapitre 11) ------------------------------------------
+
+
+def anova_oneway(groups: dict[str, Sequence[float]]) -> dict:
+    """Analyse de la variance à un facteur : les moyennes de k groupes sont-elles égales ?
+
+    Idée : on compare deux dispersions.
+      - ENTRE les groupes : à quel point les moyennes des groupes s'écartent de la moyenne
+        générale (pondéré par la taille de chaque groupe) ;
+      - À L'INTÉRIEUR des groupes : la dispersion normale des valeurs autour de la moyenne
+        de leur groupe (le bruit).
+    F = (dispersion entre) / (dispersion à l'intérieur). Si tous les groupes ont la même vraie
+    moyenne, F ≈ 1 ; un F grand dit « au moins un groupe est différent » — sans dire lequel :
+    regarder ensuite les moyennes et leurs fourchettes.
+    Avec 2 groupes, l'ANOVA donne la même p-value que le test t (F = t²).
+
+    Étapes : A. valeurs sans NaN ; B. sommes des carrés entre / à l'intérieur ;
+             C. carrés moyens (divisés par leurs degrés de liberté), F, p-value (loi de Fisher).
+
+    Entrée : {nom du groupe: valeurs} ; au moins 2 groupes d'au moins 2 valeurs.
+    Sortie : {"f", "p_value", "dof_between", "dof_within", "eta2"} ; eta2 = part de la
+             variation totale due aux groupes (0 à 1, comme un R²).
+    Exemple : anova_oneway({"A": [1, 2, 3], "B": [4, 5, 6]}) -> F = 13,5 ; p = 0,021 ; η² 0,77.
+    """
+    from scipy.stats import f as fisher
+
+    # A. Groupes sans NaN
+    values = [np.asarray(v, dtype=float) for v in groups.values()]
+    values = [v[~np.isnan(v)] for v in values]
+    if len(values) < 2 or any(len(v) < 2 for v in values):
+        raise ValueError("il faut au moins 2 groupes d'au moins 2 valeurs")
+    # B. Sommes des carrés : entre les groupes, à l'intérieur des groupes
+    grand_mean = np.concatenate(values).mean()
+    ss_between = sum(len(v) * (v.mean() - grand_mean) ** 2 for v in values)
+    ss_within = sum(((v - v.mean()) ** 2).sum() for v in values)
+    # C. Carrés moyens et F
+    dof_between = len(values) - 1
+    dof_within = sum(len(v) for v in values) - len(values)
+    f_stat = (ss_between / dof_between) / (ss_within / dof_within)
+    return {"f": float(f_stat), "p_value": float(fisher.sf(f_stat, dof_between, dof_within)),
+            "dof_between": dof_between, "dof_within": dof_within,
+            "eta2": float(ss_between / (ss_between + ss_within))}

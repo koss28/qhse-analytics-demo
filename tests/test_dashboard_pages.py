@@ -524,3 +524,15 @@ def test_chapter11_bias_makes_scrap_and_perfect_gauge():
     at.slider[1].set_value(0.0).run()
     assert any("Mesure parfaite" in i.value for i in at.info)
     assert _metric(at, "Faux rebuts") == "0"
+
+
+def test_chapter11_application_controller_bias():
+    at = run_page(get_chapter(11).path)
+    texts = " ".join(m.value for m in at.markdown)
+    # 8 : E031 mesure 3 µm trop haut ; ce n'est pas l'équipe (opérateurs sans écart)
+    assert _metric(at, "Biais de E031") == "+3,0 µm"
+    assert "**E031 (contrôleur, après-midi)**" in texts and "**la mesure** qui est" in texts
+    assert _metric(at, "Opérateurs : matin contre après-midi") == "p = 0,511"
+    assert "E018 : +0,07 µm" in texts
+    assert _metric(at, "Refusées si E031 triait") == "1,84 %"
+    assert "**confondus**" in at.warning[-1].value

@@ -3,18 +3,23 @@
 Question : peut-on faire confiance à la mesure, et à tous les contrôleurs de la même façon ?
 Calculs : qhse.spc (faux rebuts et fausses acceptations, %R&R et son verdict, Cp),
 qhse.simulation (vraies cotes et mesures d'un instrument imparfait), qhse.plots (nuage).
-Données (bloc 4, prochaine session) : mesures de Ø1 des contrôleurs sur les mêmes machines.
+Données : mesures de Ø1 des contrôleurs du contrôle en cours (C01) et autocontrôle des
+opérateurs sur les mêmes machines ; ANOVA : qhse.metrics.anova_oneway.
 """
 
+import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_measurements, load_tables
 from qhse import plots
+from qhse.metrics import anova_oneway, mean_ci
 from qhse.simulation import simulate_gauge
 from qhse.spc import (
     GRR_GOOD,
     GRR_MAX,
     capability_indices,
+    gap_to_reference,
     gauge_ratio,
     gauge_verdict,
     measurement_decisions,
@@ -23,8 +28,11 @@ from qhse.spc import (
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
+    fr_p,
     page_setup,
     question_block,
     show_chart,
@@ -36,6 +44,40 @@ CHAPTER = get_chapter(11)
 TOL = 10.0        # tolérance ± 10 µm, comme un Ø1 typique de l'atelier
 N_PIECES = 5000   # pièces simulées : assez pour voir quelques pièces vraiment mauvaises
 UNIT = "µm d'écart au nominal"
+# Application : faits connus de l'atelier (organisation du contrôle)
+INSPECTION_POST = "C01"          # contrôle en cours : prélèvements sur les machines
+SAME_CONDITIONS = ["origin_workstation_id", "date", "shift"]   # même machine, jour, équipe
+SHIFT_NAMES = {"matin": "matin", "apres_midi": "après-midi"}
+ALPHA = 0.05
+
+
+@st.cache_data(show_spinner="Mesures des contrôleurs…")
+def workshop_tables() -> dict:
+    """Mesures de Ø1 (écart au milieu de la tolérance, en µm) : contrôleurs et autocontrôle."""
+    t = load_tables()
+    m = load_measurements()
+    who = m["report_id"].map(t["shift_reports"].set_index("report_id")["employee_id"])
+    middle = m["d1_nominal"] + (m["d1_tol_low"] + m["d1_tol_high"]) / 2
+    half_tol_um = 1000 * (m["d1_tol_high"] - m["d1_tol_low"]) / 2
+    m = m.assign(employee_id=who, um=1000 * (m["d1"] - middle), half_tol_um=half_tol_um)
+    # A. Prélèvements des contrôleurs ; autocontrôle des opérateurs sur les MÊMES machines
+    inspection = m[m["measured_by_ws"] == INSPECTION_POST]
+    own = m[(m["measured_by_ws"] == m["origin_workstation_id"])
+            & m["origin_workstation_id"].isin(inspection["origin_workstation_id"].unique())]
+    # B. Quatre groupes : chaque contrôleur (une seule équipe chacun), opérateurs par équipe
+    groups = {}
+    for employee, rows in inspection.groupby("employee_id"):
+        shift = SHIFT_NAMES[rows["shift"].mode().iloc[0]]
+        groups[f"{employee} (contrôleur, {shift})"] = rows["um"]
+    for shift, rows in own.groupby("shift"):
+        groups[f"opérateurs ({SHIFT_NAMES[shift]})"] = rows["um"]
+    # C. Écart de chaque prélèvement à l'autocontrôle (même machine, jour, équipe)
+    gaps = pd.DataFrame({"employee_id": inspection["employee_id"],
+                         "gap": gap_to_reference(inspection, own, SAME_CONDITIONS, "um")})
+    return {"groups": groups, "gaps": gaps.dropna(),
+            "own_pos": own["d1_pos"], "own_half_tol": own["half_tol_um"],
+            "machines": sorted(own["origin_workstation_id"].unique())}
+
 
 page_setup(f"{CHAPTER.number}. {CHAPTER.title}")
 chapter_header(CHAPTER)
@@ -156,9 +198,113 @@ st.markdown(
     "chaque pièce mesurée 2 ou 3 fois sans savoir laquelle c'est."
 )
 
+# --- Comparer plusieurs groupes : l'ANOVA (pour le bloc 4)
+st.markdown("##### Comparer plusieurs contrôleurs : l'ANOVA")
+st.latex(r"F = \frac{\text{dispersion ENTRE les groupes}}"
+         r"{\text{dispersion À L'INTÉRIEUR des groupes}} = "
+         r"\frac{\sum_g n_g(\bar{x}_g - \bar{x})^2 / (k-1)}"
+         r"{\sum_g \sum_i (x_{gi} - \bar{x}_g)^2 / (N-k)}")
+st.markdown(
+    "- On a k groupes (contrôleurs, équipes…). Si tous mesurent pareil, leurs moyennes ne "
+    "diffèrent que par hasard et F ≈ 1. Un grand F (p-value petite) dit : **au moins un** "
+    "groupe est différent ; les fourchettes des moyennes disent **lequel**.\n"
+    "- Avec deux groupes, l'ANOVA est le test t du chapitre 7 (F = t²). Son intérêt : un seul "
+    "test pour k groupes, au lieu de k(k − 1)/2 comparaisons deux à deux (le piège des tests "
+    "multiples, chapitre 7).\n"
+    "- **η²** (êta carré) = part de la variation totale due aux groupes, comme un R²."
+)
+
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : les contrôleurs mesurent-ils tous pareil ? Comparaison de leurs "
-        "mesures de Ø1 sur les mêmes machines (ANOVA).")
+data = workshop_tables()
+groups, gaps = data["groups"], data["gaps"]
+st.markdown(
+    f"Au contrôle en cours ({INSPECTION_POST}), deux contrôleurs prélèvent des pièces sur "
+    f"{len(data['machines'])} machines et mesurent Ø1 ; chacun travaille à **une seule "
+    "équipe**. Les opérateurs de ces machines mesurent aussi leurs pièces (autocontrôle), aux "
+    "deux équipes. Toutes les mesures sont ramenées en µm d'écart au milieu de la tolérance."
+)
+
+# A. Quatre groupes de mesures : ANOVA
+st.markdown("##### Qui mesure différemment ?")
+anova = anova_oneway(groups)
+cis = {name: mean_ci(values) for name, values in groups.items()}
+odd = max(cis, key=lambda name: abs(cis[name]["mean"]))
+show_chart(plots.ci_ranking(
+    list(cis), [c["mean"] for c in cis.values()], [c["low"] for c in cis.values()],
+    [c["high"] for c in cis.values()], "Ø1 moyen : µm au-dessus du milieu de tolérance "
+    "(fourchette à 95 %)", highlight=[odd]))
+operators = [name for name in groups if name.startswith("opérateurs")]
+shift_test = anova_oneway({name: groups[name] for name in operators})
+cols = st.columns(3)
+cols[0].metric("F (4 groupes)", fr(anova["f"], 0),
+               help=f"{anova['dof_between']} et {fr(anova['dof_within'], 0)} degrés de "
+                    f"liberté ; p {fr_p(anova['p_value'])}")
+cols[1].metric("η² : part due au groupe", f"{fr(100 * anova['eta2'], 0)} %")
+cols[2].metric("Opérateurs : matin contre après-midi", f"p = {fr_p(shift_test['p_value'])}")
+st.markdown(
+    f"L'ANOVA est sans appel (F = {fr(anova['f'], 0)}, p {fr_p(anova['p_value'])}) : les "
+    f"quatre groupes ne mesurent pas pareil. Les fourchettes désignent **{odd}** : "
+    f"{fr(cis[odd]['mean'], 1, sign=True)} µm, quand les autres sont proches de 0. Mais "
+    "attention : ce contrôleur ne travaille qu'à une équipe. Est-ce lui, ou les pièces de "
+    "cette équipe ? Les opérateurs répondent : matin et après-midi, leurs mesures sont "
+    + (f"sans écart démontré (p = {fr_p(shift_test['p_value'])}). Les pièces ne changent pas d'une "
+       "équipe à l'autre : c'est **la mesure** qui est décalée." if shift_test["p_value"] >= ALPHA
+       else f"différentes (p {fr_p(shift_test['p_value'])}) : l'équipe joue aussi un rôle.")
+    + f" Le groupe n'explique pourtant que {fr(100 * anova['eta2'], 0)} % de la variation "
+    "totale : l'essentiel reste la dispersion des pièces elles-mêmes."
+)
+
+# B. Le biais de chaque contrôleur, à conditions égales
+st.markdown("##### Le biais de chaque contrôleur, à pièces comparables")
+st.markdown(
+    "Pour séparer le contrôleur de l'équipe, on compare chaque pièce prélevée à "
+    "l'autocontrôle de la **même machine, le même jour, à la même équipe** : la machine et "
+    "l'équipe sont les mêmes pour les deux mesures ; l'écart moyen qui reste est le biais du "
+    "contrôleur."
+)
+bias = {e: mean_ci(rows["gap"]) for e, rows in gaps.groupby("employee_id")}
+biased = max(bias, key=lambda e: abs(bias[e]["mean"]))
+show_chart(plots.ci_ranking(
+    list(bias), [b["mean"] for b in bias.values()], [b["low"] for b in bias.values()],
+    [b["high"] for b in bias.values()],
+    "écart moyen à l'autocontrôle, µm (fourchette à 95 %)", highlight=[biased]))
+b = bias[biased]["mean"]
+effect = measurement_decisions(data["own_pos"], data["own_pos"] + b / data["own_half_tol"],
+                               -1, 1)
+cols = st.columns(3)
+cols[0].metric(f"Biais de {biased}", f"{fr(b, 1, sign=True)} µm",
+               help=f"Fourchette à 95 % : {fr(bias[biased]['low'], 2)} à "
+                    f"{fr(bias[biased]['high'], 2)} µm ({fr(bias[biased]['n'], 0)} pièces)")
+cols[1].metric("Pièces vraiment hors tolérance", f"{fr(effect['bad_pct'], 2)} %",
+               help="Selon l'autocontrôle des opérateurs, pris comme référence")
+cols[2].metric(f"Refusées si {biased} triait", f"{fr(effect['declared_bad_pct'], 2)} %",
+               help=f"Dont bonnes pièces refusées à tort : {fr(effect['false_reject_pct'], 2)} %")
+others = [e for e in bias if e != biased]
+st.markdown(
+    f"**Réponse à la question.** {biased} mesure **{fr(b, 1)} µm trop haut** (de "
+    f"{fr(bias[biased]['low'], 2)} à {fr(bias[biased]['high'], 2)}) ; "
+    + ", ".join(f"{e} : {fr(bias[e]['mean'], 2, sign=True)} µm" for e in others)
+    + f". Sur des tolérances de ± {fr(data['own_half_tol'].min(), 0)} à "
+    f"± {fr(data['own_half_tol'].max(), 0)} µm, c'est beaucoup : si les mesures de {biased} "
+    f"servaient à trier les pièces de ces machines, **{fr(effect['declared_bad_pct'], 1)} %** "
+    f"seraient refusées, pour {fr(effect['bad_pct'], 2)} % vraiment hors tolérance : "
+    f"{fr(effect['declared_bad_pct'] / effect['bad_pct'], 0)} fois trop, presque uniquement "
+    "des bonnes pièces. "
+    f"Action : faire mesurer une **pièce étalon** à {biased}, revoir l'instrument et la "
+    "méthode (appui, température, force de mesure)."
+)
+st.info(
+    "Ce que ces données ne disent pas : la **répétabilité**. Aucune pièce n'y est mesurée "
+    "deux fois, donc σ de la mesure et %R&R restent inconnus. Pour les connaître, il faut une "
+    "étude R&R (bloc 3) : quelques pièces, chaque contrôleur, plusieurs mesures."
+)
+data_note()
+common_mistake(
+    "Conclure que l'équipe d'après-midi « fabrique trop gros » parce que ses pièces mesurent "
+    "plus haut au contrôle. Quand une personne ne travaille qu'à une équipe, son effet et "
+    "celui de l'équipe sont **confondus** : il faut une référence commune (autocontrôle, "
+    "pièce étalon) pour les séparer, sinon on règle des machines qui n'ont rien."
+)
 
 footer(CHAPTER)

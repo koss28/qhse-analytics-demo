@@ -8,6 +8,7 @@ import pytest
 
 from qhse.metrics import (
     WEEKDAYS,
+    anova_oneway,
     before_events,
     bonferroni_alpha,
     chi2_test,
@@ -653,3 +654,31 @@ def test_x_at_and_flat_line():
     assert x_at(fit, 0) == pytest.approx(33.33, abs=0.01)
     assert x_at(linear_regression([0, 1, 2], [1, 2, 3]), 5) == pytest.approx(4)
     assert x_at({"slope": 0.0, "intercept": 1.0}, 2) == math.inf
+
+
+def test_anova_oneway_docstring_example_and_scipy():
+    from scipy.stats import f_oneway
+
+    res = anova_oneway({"A": [1, 2, 3], "B": [4, 5, 6]})
+    assert res["f"] == pytest.approx(13.5) and res["p_value"] == pytest.approx(0.0213, abs=1e-4)
+    assert (res["dof_between"], res["dof_within"]) == (1, 4)
+    assert res["eta2"] == pytest.approx(13.5 / 17.5)
+    rng = np.random.default_rng(42)
+    groups = {g: rng.normal(m, 1.0, 30) for g, m in zip("ABC", (0.0, 0.2, 1.0))}
+    ref = f_oneway(*groups.values())
+    res = anova_oneway(groups)
+    assert res["f"] == pytest.approx(ref.statistic) and res["p_value"] == pytest.approx(ref.pvalue)
+
+
+def test_anova_two_groups_is_t_test_and_bad_input():
+    from scipy.stats import ttest_ind
+
+    a, b = [1.0, 2.0, 3.0, 4.0], [2.0, 3.5, 4.0, 6.0, np.nan]
+    res = anova_oneway({"a": a, "b": b})            # NaN ignoré
+    t = ttest_ind(a, b[:4])                          # test t classique (même dispersion)
+    assert res["f"] == pytest.approx(t.statistic**2)  # F = t²
+    assert res["p_value"] == pytest.approx(t.pvalue)
+    with pytest.raises(ValueError):
+        anova_oneway({"seul": [1, 2, 3]})
+    with pytest.raises(ValueError):
+        anova_oneway({"a": [1], "b": [1, 2]})

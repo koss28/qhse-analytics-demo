@@ -718,3 +718,25 @@ def gauge_verdict(ratio_pct: float, good: float = GRR_GOOD, maximum: float = GRR
     if ratio_pct <= maximum:
         return "acceptable"
     return "inacceptable"
+
+
+def gap_to_reference(measures: pd.DataFrame, reference: pd.DataFrame, keys: list[str],
+                     value: str) -> pd.Series:
+    """Écart de chaque mesure à la moyenne des mesures de RÉFÉRENCE prises dans les mêmes cas.
+
+    Usage MSA sans pièce étalon : le contrôleur et l'opérateur mesurent des pièces de la même
+    machine, le même jour, à la même équipe ; la machine est la même pour les deux, donc ce qui
+    reste comme écart moyen est le BIAIS du contrôleur (par rapport à l'autocontrôle).
+    Comparer directement deux contrôleurs qui ne travaillent pas à la même équipe mélangerait
+    leur biais avec un éventuel effet de l'équipe.
+
+    Règles : référence = moyenne de `value` dans `reference` par combinaison de `keys` ;
+    pas de référence pour une combinaison -> NaN.
+    Entrée : mesures à juger, mesures de référence, colonnes clés (ex. poste d'origine, date,
+             équipe), colonne de valeur (même unité dans les deux tables).
+    Sortie : Series (même index que measures) : mesure − moyenne de référence.
+    Exemple : contrôleur 4,0 µm ; opérateurs du même poste, même équipe : 1,0 et 0,0 -> + 3,5.
+    """
+    ref = reference.groupby(keys)[value].mean().rename("_ref")
+    joined = measures[keys + [value]].join(ref, on=keys)
+    return (joined[value] - joined["_ref"]).rename("gap")
