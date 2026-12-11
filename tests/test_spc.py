@@ -12,6 +12,8 @@ from qhse.spc import (
     D2,
     D3,
     D4,
+    GRR_GOOD,
+    GRR_MAX,
     MEANS_RATIO_ALERT,
     RULES,
     RUN_RULE,
@@ -26,9 +28,13 @@ from qhse.spc import (
     control_rules,
     cpk_ci,
     diagnose,
+    gauge_ratio,
+    gauge_verdict,
     means_dispersion,
     means_dispersion_table,
     means_zone,
+    measurement_decisions,
+    misclassified,
     p_chart,
     sigma_of_means,
     simulate_run_length,
@@ -455,3 +461,35 @@ def test_capability_ci_table_first_pieces():
     assert short["n"] == 25 and full["n"] == 200
     assert (short["cpk_high"] - short["cpk_low"]) > (full["cpk_high"] - full["cpk_low"])
     assert full["verdict"] == "capable"  # σ 0,2 : Cpk ≈ 1,67
+
+
+# --- Erreur de mesure (chapitre 11) -----------------------------------------------------------
+
+
+def test_measurement_decisions_docstring_example():
+    d = measurement_decisions([0, 9, 11], [0, 11, 9], -10, 10)
+    assert (d["n"], d["bad"], d["declared_bad"]) == (3, 1, 1)
+    assert d["false_reject"] == 1 and d["false_accept"] == 1
+    assert d["false_reject_pct"] == pytest.approx(100 / 3)
+    assert misclassified([0, 9, 11], [0, 11, 9], -10, 10).tolist() == [False, True, True]
+
+
+def test_measurement_decisions_limits_included_and_perfect_gauge():
+    d = measurement_decisions([-10, 10, 10.5], [-10, 10, 10.5], -10, 10)
+    assert d["bad"] == 1 and d["false_reject"] == 0 and d["false_accept"] == 0
+    with pytest.raises(ValueError):
+        measurement_decisions([1, 2], [1], -10, 10)
+    with pytest.raises(ValueError):
+        measurement_decisions([], [], -10, 10)
+
+
+def test_gauge_ratio_and_verdict():
+    assert gauge_ratio(1.0, -10, 10) == pytest.approx(30)
+    assert gauge_ratio(1.0, -5, 5) == pytest.approx(60)
+    assert gauge_ratio(0.0, -10, 10) == 0
+    assert gauge_verdict(5) == "bon" and gauge_verdict(GRR_GOOD) == "acceptable"
+    assert gauge_verdict(GRR_MAX) == "acceptable" and gauge_verdict(31) == "inacceptable"
+    with pytest.raises(ValueError):
+        gauge_ratio(-1, -10, 10)
+    with pytest.raises(ValueError):
+        gauge_ratio(1, 10, -10)

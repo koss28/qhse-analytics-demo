@@ -502,3 +502,25 @@ def test_chapter10_application_tool_wear_and_learning_curve():
     assert "forment un **arc** (début +0,12 ; milieu -0,30 ; fin +0,11)" in texts
     assert _metric(at, "La droite atteint 0 % de rebut") == "semaine 33"
     assert "**négatif**" in at.warning[-1].value
+
+
+def test_chapter11_default_gauge_at_the_limit():
+    at = run_page(get_chapter(11).path)
+    assert _metric(at, "%R&R (part de la tolérance)") == "30 %"
+    assert "acceptable" in _metric_help(at, "%R&R (part de la tolérance)")
+    assert _metric(at, "Pièces vraiment mauvaises") == "13"
+    assert _metric(at, "Faux rebuts") == "14" and _metric(at, "Fausses acceptations") == "5"
+    assert any("vaut 0,97, pour un vrai Cp de 1,00" in m.value for m in at.markdown)
+
+
+def test_chapter11_bias_makes_scrap_and_perfect_gauge():
+    at = run_page(get_chapter(11).path)
+    at.slider[0].set_value(3.0).run()               # biais du contrôleur C : + 3 µm
+    at.select_slider[0].set_value(1.33).run()       # machine capable : aucune pièce mauvaise
+    assert _metric(at, "Pièces vraiment mauvaises") == "0"
+    assert int(_metric(at, "Faux rebuts")) > 0
+    assert any("**fabrique du rebut**" in w.value for w in at.warning)
+    at.slider[0].set_value(0.0).run()
+    at.slider[1].set_value(0.0).run()
+    assert any("Mesure parfaite" in i.value for i in at.info)
+    assert _metric(at, "Faux rebuts") == "0"

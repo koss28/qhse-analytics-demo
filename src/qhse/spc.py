@@ -17,6 +17,8 @@ import pandas as pd
 
 CPK_TARGET = 1.33   # exigence client courante (automobile, micromécanique)
 CPK_MINIMUM = 1.0   # limites de tolérance à ± 3σ : ~ 2 700 ppm si centré
+GRR_GOOD = 10.0     # %R&R (P/T) : moins de 10 % = moyen de mesure acceptable (règle AIAG MSA)
+GRR_MAX = 30.0      # plus de 30 % = moyen de mesure inacceptable pour cette tolérance
 # Pp / Cp sous ce seuil : la dispersion sur la période dépasse nettement celle d'une équipe
 # (σ globale > σ intra de plus de ~ 10 %) -> procédé « instable », à suivre en carte de contrôle
 STABILITY_RATIO = 0.9
@@ -631,3 +633,88 @@ def capability_ci_table(df: pd.DataFrame, value_col: str, group_col: str, subgro
         rows.append({group_col: key, "n": cap["n"], "cpk": cap["cpk"], "cpk_low": lo,
                      "cpk_high": hi, "verdict": capability_verdict_ci(lo, hi)})
     return pd.DataFrame(rows)
+
+
+
+# --- Erreur de mesure, MSA (chapitre 11) ------------------------------------------------------
+
+
+def misclassified(true_values: Sequence[float], measured: Sequence[float],
+                  low: float, high: float) -> np.ndarray:
+    """True pour chaque pièce que la mesure classe mal (bonne refusée ou mauvaise acceptée).
+
+    Règle : « bonne » = vraie cote dans [low, high] ; « déclarée bonne » = mesure dans
+    [low, high] ; mal classée quand les deux ne sont pas d'accord.
+    Exemple : vraies [0, 9, 11], mesurées [0, 11, 9], tolérance ± 10 -> [False, True, True].
+    """
+    true_values = np.asarray(true_values, dtype=float)
+    measured = np.asarray(measured, dtype=float)
+    good = (true_values >= low) & (true_values <= high)
+    accepted = (measured >= low) & (measured <= high)
+    return good != accepted
+
+
+def measurement_decisions(true_values: Sequence[float], measured: Sequence[float],
+                          low: float, high: float) -> dict:
+    """Ce que la mesure fait des pièces : bonnes refusées, mauvaises acceptées.
+
+    Règles : une pièce est BONNE si sa vraie cote est dans [low, high] ; elle est DÉCLARÉE
+    bonne si sa MESURE est dans [low, high] (limites incluses). Quatre cas :
+      - bonne et déclarée bonne, mauvaise et déclarée mauvaise : décisions justes ;
+      - faux rebut (false_reject) : bonne pièce déclarée mauvaise -> on jette une pièce bonne ;
+      - fausse acceptation (false_accept) : mauvaise pièce déclarée bonne -> elle part chez
+        le client (le cas le plus grave).
+    Les taux sont en % de TOUTES les pièces (pour comparer à un taux de rebut).
+
+    Entrée : vraies cotes, cotes mesurées (même longueur, mêmes unités), limites de tolérance.
+    Sortie : {"n", "bad", "declared_bad", "false_reject", "false_accept",
+              "bad_pct", "declared_bad_pct", "false_reject_pct", "false_accept_pct"}.
+    Exemple : vraies [0, 9, 11], mesurées [0, 11, 9], tolérance ± 10
+              -> 1 faux rebut (la 2e), 1 fausse acceptation (la 3e).
+    """
+    true_values = np.asarray(true_values, dtype=float)
+    measured = np.asarray(measured, dtype=float)
+    if true_values.shape != measured.shape or len(true_values) == 0:
+        raise ValueError("vraies cotes et mesures : même longueur, au moins une pièce")
+    # A. Vérité et décision, pièce par pièce
+    good = (true_values >= low) & (true_values <= high)
+    accepted = (measured >= low) & (measured <= high)
+    # B. Les quatre cas
+    counts = {"n": len(true_values), "bad": int((~good).sum()),
+              "declared_bad": int((~accepted).sum()),
+              "false_reject": int((good & ~accepted).sum()),
+              "false_accept": int((~good & accepted).sum())}
+    # C. En % de toutes les pièces
+    for key in ("bad", "declared_bad", "false_reject", "false_accept"):
+        counts[f"{key}_pct"] = 100 * counts[key] / counts["n"]
+    return counts
+
+
+def gauge_ratio(gauge_sigma: float, low: float, high: float) -> float:
+    """%R&R rapporté à la tolérance (ratio P/T) : la part de la tolérance « mangée » par la mesure.
+
+    Formule : 100 × 6 σ_mesure / (LTs − LTi). σ_mesure = dispersion de la MESURE d'une même
+    pièce (répétabilité de l'instrument + reproductibilité entre opérateurs).
+    Lecture (règle AIAG MSA) : < GRR_GOOD (10 %) bon ; jusqu'à GRR_MAX (30 %) acceptable
+    selon l'enjeu ; au-delà, la mesure ne peut pas trier les pièces de cette tolérance.
+    Entrée : σ de la mesure ≥ 0, limites (mêmes unités).
+    Sortie : % (0 = mesure parfaite).
+    Exemple : gauge_ratio(1.0, -10, 10) -> 30 (σ 1 µm pour ± 10 µm : à la limite).
+    """
+    if gauge_sigma < 0:
+        raise ValueError("gauge_sigma doit être ≥ 0")
+    if high <= low:
+        raise ValueError("il faut high > low")
+    return 100 * 6 * gauge_sigma / (high - low)
+
+
+def gauge_verdict(ratio_pct: float, good: float = GRR_GOOD, maximum: float = GRR_MAX) -> str:
+    """Verdict lisible du %R&R : « bon » (< 10 %), « acceptable » (≤ 30 %), « inacceptable ».
+
+    Exemple : gauge_verdict(18) -> 'acceptable'
+    """
+    if ratio_pct < good:
+        return "bon"
+    if ratio_pct <= maximum:
+        return "acceptable"
+    return "inacceptable"

@@ -423,3 +423,33 @@ def simulate_regression(n: int, slope: float, noise: float, intercept: float = 0
     x = rng.integers(0, x_max + 1, n).astype(float)
     y = true_trend(x, slope, intercept, x_max, shape) + rng.normal(0, noise, n)
     return x, np.clip(y, 0, None)
+
+
+
+# --- Chapitre 11 : erreur de mesure -----------------------------------------------------------
+
+
+def simulate_gauge(n: int, process_sigma: float, gauge_sigma: float, bias: float = 0.0,
+                   process_mean: float = 0.0, seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """n pièces : leur VRAIE cote, et ce qu'un instrument imparfait en mesure.
+
+    Modèle :
+      A. vraie cote ~ normale(process_mean, process_sigma) : la dispersion de la machine ;
+      B. mesure = vraie cote + biais + erreur normale(0, gauge_sigma) :
+         - biais : erreur SYSTÉMATIQUE, la même à chaque mesure (instrument mal étalonné,
+           méthode d'un contrôleur) ;
+         - gauge_sigma : erreur ALÉATOIRE (répétabilité) : mesurée deux fois, la même pièce
+           ne donne pas deux fois le même chiffre.
+
+    Entrée : n ≥ 1, σ de la machine > 0, σ de la mesure ≥ 0, biais, moyenne machine, graine
+             (toutes les cotes dans la même unité, ex. µm d'écart au nominal).
+    Sortie : (vraies cotes, mesures), deux tableaux de n valeurs.
+    Exemple : simulate_gauge(2000, 3.3, 1.0, 3.0) -> mesures en moyenne 3 µm trop hautes.
+    """
+    if n < 1:
+        raise ValueError("n doit être ≥ 1")
+    if process_sigma <= 0 or gauge_sigma < 0:
+        raise ValueError("process_sigma doit être > 0 et gauge_sigma ≥ 0")
+    rng = np.random.default_rng(seed)
+    true_values = rng.normal(process_mean, process_sigma, n)
+    return true_values, true_values + bias + rng.normal(0, gauge_sigma, n)

@@ -21,6 +21,7 @@ from qhse.simulation import (
     simulate_defectives,
     simulate_detection_rate,
     simulate_event_counts,
+    simulate_gauge,
     simulate_normal,
     simulate_null_p_values,
     simulate_process_change,
@@ -279,3 +280,20 @@ def test_simulate_regression_curve_leaves_an_arc_in_residuals():
     x, y = simulate_regression(2000, 0.07, 0.1, shape="courbe")
     start, middle, end = mean_by_band(x, linear_residuals(y, x), 3)["mean"]
     assert start < 0 < middle and end < 0
+
+
+def test_simulate_gauge_bias_and_repeatability():
+    true_values, measured = simulate_gauge(20_000, 3.0, 1.0, bias=2.0)
+    error = measured - true_values
+    assert error.mean() == pytest.approx(2.0, abs=0.03)   # biais : décalage moyen
+    assert error.std() == pytest.approx(1.0, abs=0.03)    # répétabilité
+    assert true_values.std() == pytest.approx(3.0, abs=0.05)
+    # les variances s'additionnent : σ observé² = σ machine² + σ mesure²
+    assert measured.std() == pytest.approx(np.sqrt(3.0**2 + 1.0**2), abs=0.05)
+    perfect_true, perfect = simulate_gauge(100, 3.0, 0.0)
+    assert np.array_equal(perfect_true, perfect)
+    assert np.array_equal(simulate_gauge(50, 3.0, 1.0)[1], simulate_gauge(50, 3.0, 1.0)[1])
+    with pytest.raises(ValueError):
+        simulate_gauge(10, 0.0, 1.0)
+    with pytest.raises(ValueError):
+        simulate_gauge(10, 3.0, -1.0)
