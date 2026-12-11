@@ -833,6 +833,33 @@ def late_detection_share(defect_counts: pd.DataFrame, groups: pd.Series,
     return table
 
 
+def weeks_since(dates: pd.Series, start: str | pd.Timestamp) -> pd.Series:
+    """Numéro de semaine depuis `start` : semaine 1 = les 7 premiers jours (jour 0 à 6).
+
+    Règles : dates avant `start` -> numéro ≤ 0 (à filtrer par l'appelant) ; garde l'index.
+    Entrée : dates (Series), date de départ (embauche, changement…).
+    Sortie : Series d'entiers.
+    Exemple : départ 02/09/2024 ; 02/09 -> 1, 08/09 -> 1, 09/09 -> 2, 30/09 -> 5.
+    """
+    return (pd.to_datetime(dates) - pd.Timestamp(start)).dt.days // 7 + 1
+
+
+def before_events(dates: pd.Series, event_dates: Sequence, days: int) -> pd.Series:
+    """True pour les dates situées dans les `days` jours AVANT un événement (jour J inclus).
+
+    Usage : retirer d'une analyse une période dominée par une autre cause connue
+    (ex. la dérive de M07 dans les deux semaines avant une casse de broche, chapitre 4).
+    Entrée : dates (Series), dates des événements, nombre de jours calendaires ≥ 0.
+    Sortie : Series booléenne, même index.
+    Exemple : événement 20/11/2024, days = 14 -> True du 06/11 au 20/11 inclus.
+    """
+    dates = pd.to_datetime(dates)
+    mask = pd.Series(False, index=dates.index)
+    for event in pd.to_datetime(pd.Series(list(event_dates), dtype=object)):
+        mask |= (dates >= event - pd.Timedelta(days=days)) & (dates <= event)
+    return mask
+
+
 def seniority_period(dates: pd.Series, hire_date: str | pd.Timestamp,
                      edges_weeks: Sequence[int] = (4, 8, 12, 26)) -> pd.Series:
     """Tranche d'ancienneté de chaque date : « semaines 1–4 »… « après 26 semaines ».
@@ -843,7 +870,7 @@ def seniority_period(dates: pd.Series, hire_date: str | pd.Timestamp,
     Sortie : Series de libellés (catégorie ordonnée), même index.
     Exemple : embauche 02/09/2024, date 30/09/2024 (5e semaine) -> « semaines 5–8 ».
     """
-    weeks = (pd.to_datetime(dates) - pd.Timestamp(hire_date)).dt.days // 7 + 1
+    weeks = weeks_since(dates, hire_date)
     bounds = [0, *edges_weeks, np.inf]
     labels = [f"semaines {lo + 1}–{hi}" for lo, hi in zip(bounds[:-2], bounds[1:-1])]
     labels.append(f"après {edges_weeks[-1]} semaines")
@@ -1042,3 +1069,18 @@ def mean_by_band(x: Sequence[float], values: Sequence[float], bands: int = 3) ->
     return pd.DataFrame({"x_low": edges[:-1], "x_high": edges[1:],
                          "mean": grouped.mean().reindex(index).to_numpy(),
                          "n": grouped.size().reindex(index, fill_value=0).to_numpy()})
+
+
+def x_at(fit: dict, y: float) -> float:
+    """Valeur de x où la droite ajustée atteint y : x = (y − intercept) / slope.
+
+    Usage : « quand le rebut atteindra-t-il 1 % ? », « la droite dit 0 % à la semaine… ».
+    ATTENTION : hors des x observés, c'est une EXTRAPOLATION ; elle n'a de sens que si le
+    lien reste en ligne droite au-delà, ce que les données ne peuvent pas montrer.
+    Entrée : résultat de linear_regression, valeur visée.
+    Sortie : x (inf si la pente est nulle).
+    Exemple : pente −0,075, ordonnée 2,5 -> x_at(fit, 0) = 33,3.
+    """
+    if fit["slope"] == 0:
+        return float("inf")
+    return float((y - fit["intercept"]) / fit["slope"])

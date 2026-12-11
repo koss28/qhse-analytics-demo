@@ -8,6 +8,7 @@ import pytest
 
 from qhse.metrics import (
     WEEKDAYS,
+    before_events,
     bonferroni_alpha,
     chi2_test,
     correlation,
@@ -50,6 +51,8 @@ from qhse.metrics import (
     two_sample_test,
     week_start,
     weekday_profile,
+    weeks_since,
+    x_at,
 )
 
 
@@ -627,3 +630,26 @@ def test_mean_by_band_empty_band_and_edge_cases():
     assert len(single) == 1 and single["mean"].iloc[0] == 1.5
     with pytest.raises(ValueError):
         mean_by_band([1, 2], [1, 2], 0)
+
+
+def test_weeks_since():
+    dates = pd.Series(pd.to_datetime(["2024-09-01", "2024-09-02", "2024-09-08", "2024-09-09",
+                                      "2024-09-30"]), index=[10, 11, 12, 13, 14])
+    weeks = weeks_since(dates, "2024-09-02")
+    assert weeks.tolist() == [0, 1, 1, 2, 5]  # la veille : 0 (avant le départ)
+    assert weeks.index.tolist() == [10, 11, 12, 13, 14]
+
+
+def test_before_events():
+    dates = pd.Series(pd.to_datetime(["2024-11-05", "2024-11-06", "2024-11-20", "2024-11-21",
+                                      "2025-06-01"]))
+    mask = before_events(dates, [pd.Timestamp("2024-11-20"), pd.Timestamp("2025-06-11")], 14)
+    assert mask.tolist() == [False, True, True, False, True]
+    assert not before_events(dates, [], 14).any()
+
+
+def test_x_at_and_flat_line():
+    fit = {"slope": -0.075, "intercept": 2.5}
+    assert x_at(fit, 0) == pytest.approx(33.33, abs=0.01)
+    assert x_at(linear_regression([0, 1, 2], [1, 2, 3]), 5) == pytest.approx(4)
+    assert x_at({"slope": 0.0, "intercept": 1.0}, 2) == math.inf

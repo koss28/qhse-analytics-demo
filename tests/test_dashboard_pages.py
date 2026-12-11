@@ -487,3 +487,18 @@ def test_chapter10_small_effect_and_curve():
                           for b in ("début", "milieu", "fin"))
     assert start < 0 < middle and end < 0  # l'arc des résidus
     assert any("**arc**" in w.value for w in at.warning)
+
+
+def test_chapter10_application_tool_wear_and_learning_curve():
+    at = run_page(get_chapter(10).path)
+    texts = " ".join(m.value for m in at.markdown)
+    # 10 : + 0,075 point par équipe (+ 12 % d'un outil neuf), R² faible mais effet démontré
+    assert _metric(at, "Pente") == "+0,075 pt / équipe"
+    assert _metric(at, "Par rapport à un outil neuf") == "+12 % / équipe"
+    assert _metric(at, "R² (usure)") == "19 %"
+    assert "**R² faible, effet démontré**" in texts and "**au même rythme**" in texts
+    # 5 : la droite d'apprentissage a un bon R² mais des résidus en arc
+    assert _metric(at, "R² (apprentissage)") == "70 %"
+    assert "forment un **arc** (début +0,12 ; milieu -0,30 ; fin +0,11)" in texts
+    assert _metric(at, "La droite atteint 0 % de rebut") == "semaine 33"
+    assert "**négatif**" in at.warning[-1].value

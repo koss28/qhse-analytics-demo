@@ -4,19 +4,32 @@ Question : de combien le rebut augmente-t-il à chaque équipe depuis le changem
 Calculs : qhse.metrics (droite des moindres carrés, fourchette de la pente, R², résidus,
 moyennes par tranche), qhse.simulation (équipes simulées : usure de l'outil -> rebut),
 qhse.plots (nuage + droite).
-Données (bloc 4, prochaine session) : rebut par équipe et équipes depuis le changement
-d'outil ; courbe d'apprentissage d'un nouvel opérateur.
+Données : rebut de chaque équipe des tours et fraiseuses selon les équipes écoulées depuis
+le changement d'outil ; rebut par semaine d'un nouvel opérateur depuis son embauche.
 """
 
+import pandas as pd
 import streamlit as st
 
 from chapters import get_chapter
+from loader import load_tables
 from qhse import plots
-from qhse.metrics import linear_regression, linear_residuals, mean_by_band
+from qhse.generate.scenarios import shifts_since_tool_change
+from qhse.metrics import (
+    before_events,
+    linear_regression,
+    linear_residuals,
+    mean_by_band,
+    scrap_by_group,
+    weeks_since,
+    x_at,
+)
 from qhse.simulation import simulate_regression, true_trend
 from ui import (
     block_header,
     chapter_header,
+    common_mistake,
+    data_note,
     footer,
     fr,
     fr_p,
@@ -35,6 +48,46 @@ BAND_NAMES = ["début", "milieu", "fin"]
 ALPHA = 0.05
 LOW_R2 = 0.3          # en dessous : « beaucoup de bruit autour de la droite »
 X_TITLE = "équipes depuis le changement d'outil"
+# Application : faits connus de l'atelier (équipement, RH, chapitres précédents)
+WEAR_EXCLUDED = ["M07", "M12"]   # rebut dominé par une autre cause (chapitres 4 et 5)
+MIN_SHIFTS = 50                  # moyenne par nombre d'équipes tracée s'il y a ≥ 50 équipes
+X_REF = 6                        # 6 équipes = 3 jours en 2 × 8 : repère pour lire la pente
+NEW_OPERATOR, NEW_OPERATOR_POST = "E041", "M07"
+LEARNING_WEEKS = 26              # les six premiers mois après l'embauche
+DRIFT_DAYS = 14                  # M07 dérive dans les deux semaines avant une casse de broche
+
+
+@st.cache_data(show_spinner="Rebut par équipe…")
+def workshop_tables() -> dict:
+    """Les deux jeux de points du bloc 4 : usure d'outil (par équipe) et apprentissage (semaine)."""
+    t = load_tables()
+    reports, defects, posts = t["shift_reports"], t["defect_counts"], t["workstations"]
+    by_report = reports.set_index("report_id")
+    # A. Usure : chaque équipe des machines à outil, x = équipes depuis le changement d'outil
+    machines = posts.loc[posts["ws_type"] == "machine", "workstation_id"]
+    tooled = [m for m in machines if m not in WEAR_EXCLUDED]
+    since = shifts_since_tool_change(reports, t["operator_interventions"], tooled)
+    per_shift = scrap_by_group(reports, defects, pd.Series(since.index, index=since.index))
+    per_shift = per_shift[per_shift["produced"] > 0]          # équipe sans production : pas de taux
+    wear = pd.DataFrame({"since": since.loc[per_shift.index].astype(float),
+                         "pct": per_shift["pct"],
+                         "post": by_report.loc[per_shift.index, "workstation_id"]})
+    by_since = scrap_by_group(reports, defects, since).join(since.value_counts().rename("shifts"))
+    # B. Apprentissage : semaines du nouvel opérateur, sans les jours de dérive de M07
+    events = t["maintenance_events"]
+    spindle = events.loc[(events["workstation_id"] == NEW_OPERATOR_POST)
+                         & (events["parts_replaced"] == "broche"), "start_at"]
+    post = by_report[by_report["workstation_id"] == NEW_OPERATOR_POST]
+    drift = before_events(post["date"], spindle.dt.tz_localize(None).dt.normalize(), DRIFT_DAYS)
+    post = post[~drift]
+    hire = pd.Timestamp(t["employees"].set_index("employee_id").loc[NEW_OPERATOR, "hire_date"])
+    mine = post["employee_id"] == NEW_OPERATOR
+    weeks = weeks_since(post.loc[mine, "date"], hire)
+    weeks = weeks[(weeks >= 1) & (weeks <= LEARNING_WEEKS)]
+    learning = scrap_by_group(reports, defects, weeks)
+    others = scrap_by_group(reports, defects, pd.Series("autres", index=post.index[~mine]))
+    return {"wear": wear, "by_since": by_since, "learning": learning, "hire": hire,
+            "others_pct": float(others["pct"].iloc[0]), "drift_shifts": int(drift.sum())}
 
 
 def p_text(p: float) -> str:
@@ -186,7 +239,123 @@ st.markdown(
 
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
-st.info("Prochaine version : le rebut des machines en fonction des équipes depuis le "
-        "changement d'outil, et la courbe d'apprentissage d'un nouvel opérateur.")
+data = workshop_tables()
+wear, by_since, learning = data["wear"], data["by_since"], data["learning"]
+
+# A. Usure d'outil : la pente sur toutes les équipes
+st.markdown("##### Usure d'outil : combien de rebut en plus à chaque équipe ?")
+st.markdown(
+    f"Chaque point est une **vraie équipe** d'un tour ou d'une fraiseuse (sauf "
+    f"{' et '.join(WEAR_EXCLUDED)}, dont le rebut a d'autres causes : chapitres 4 et 5), soit "
+    f"{fr(len(wear), 0)} équipes en deux ans. En x, les équipes écoulées depuis le dernier "
+    "changement d'outil ; en y, le rebut déclaré pendant l'équipe."
+)
+fit = linear_regression(wear["since"], wear["pct"])
+x_max = wear["since"].max()
+fig = plots.scatter(wear["since"], wear["pct"], X_TITLE, "rebut de l'équipe (%)")
+plots.add_trend(fig, [0, x_max], [fit["intercept"], fit["intercept"] + fit["slope"] * x_max],
+                "droite ajustée")
+dense = by_since[by_since["shifts"] >= MIN_SHIFTS]
+plots.add_trend(fig, dense.index, dense["pct"], "rebut moyen par nombre d'équipes",
+                color=plots.SERIES[2])
+show_chart(fig)
+relative = 100 * fit["slope"] / fit["intercept"]
+after_ref = fit["intercept"] + fit["slope"] * X_REF
+cols = st.columns(3)
+cols[0].metric("Pente", f"{fr(fit['slope'], 3, sign=True)} pt / équipe",
+               help=f"Fourchette à 95 % : {fr(fit['slope_low'], 3)} à "
+                    f"{fr(fit['slope_high'], 3)} ; {p_text(fit['p_value'])}")
+cols[1].metric("Par rapport à un outil neuf", f"{fr(relative, 0, sign=True)} % / équipe",
+               help=f"Rebut à outil neuf (droite) : {fr(fit['intercept'], 2)} %")
+cols[2].metric("R² (usure)", f"{fr(100 * fit['r2'], 0)} %")
+bands = mean_by_band(wear["since"], linear_residuals(wear["pct"], wear["since"]), BANDS)
+st.markdown(
+    f"**Réponse à la question.** Chaque équipe ajoute **{fr(fit['slope'], 3)} point** de rebut "
+    f"(de {fr(fit['slope_low'], 3)} à {fr(fit['slope_high'], 3)}), soit "
+    f"**{fr(relative, 0, sign=True)} %** du rebut d'un outil neuf. Après {X_REF} équipes "
+    f"(trois jours en 2 × 8), le rebut passe de {fr(fit['intercept'], 2)} % à "
+    f"**{fr(after_ref, 2)} %**.\n\n"
+    f"Le R² ne vaut que {fr(100 * fit['r2'], 0)} % : d'une équipe à l'autre, le rebut varie "
+    f"beaucoup pour d'autres raisons (hasard des pièces, fin de mois, opérateur), l'usure n'en "
+    f"explique qu'une petite part. Mais avec {fr(len(wear), 0)} équipes, la pente est connue "
+    "à quelques millièmes près : **R² faible, effet démontré**, comme dans la simulation. "
+    "Les résidus moyens par tranche restent proches de 0 ("
+    + " ; ".join(f"{name} {fr(m, 3, sign=True)}" for name, m in zip(BAND_NAMES, bands["mean"]))
+    + ") : la ligne droite convient, sur les équipes observées."
+)
+
+# B. La même pente sur chaque machine ?
+slopes = (wear.groupby("post")[["since", "pct"]]
+          .apply(lambda g: pd.Series(linear_regression(g["since"], g["pct"]))))
+show_chart(plots.ci_ranking(
+    slopes.index, slopes["slope"], slopes["slope_low"], slopes["slope_high"],
+    "pente : points de rebut en plus par équipe (fourchette à 95 %)"))
+common_range = slopes["slope_low"].max() < slopes["slope_high"].min()  # une valeur commune
+st.markdown(
+    f"Machine par machine, les pentes vont de {fr(slopes['slope'].min(), 3)} à "
+    f"{fr(slopes['slope'].max(), 3)}. "
+    + ("Toutes les fourchettes ont une partie commune : l'outil s'use **au même rythme** "
+       "partout. Une même règle de changement d'outil (en nombre d'équipes) peut donc servir "
+       "à toutes ces machines ; le bon nombre dépend du coût d'un outil face au coût du rebut "
+       "(chapitre « coût »)." if common_range else
+       "Certaines fourchettes ne se recouvrent pas : l'usure n'a pas le même rythme partout, "
+       "la règle de changement d'outil est à fixer machine par machine.")
+)
+
+# C. Nouvel opérateur : une courbe, pas une droite
+st.markdown(f"##### Nouvel opérateur : {NEW_OPERATOR}, une droite pour une courbe ?")
+st.markdown(
+    f"{NEW_OPERATOR} est embauché le {data['hire'].strftime('%d/%m/%Y')} sur "
+    f"{NEW_OPERATOR_POST} (chapitre 8 : rebut bien plus élevé les premières semaines). "
+    f"Chaque point est une **semaine** de ses {LEARNING_WEEKS} premières semaines. "
+    f"Les deux semaines avant chaque casse de broche de {NEW_OPERATOR_POST} sont retirées "
+    f"({data['drift_shifts']} équipes) : la dérive de la machine (chapitre 4) n'est pas la "
+    "faute de l'opérateur."
+)
+lfit = linear_regression(learning.index, learning["pct"])
+fig = plots.scatter(learning.index, learning["pct"], "semaines depuis l'embauche",
+                    "rebut de la semaine (%)")
+ends = [1, LEARNING_WEEKS]
+plots.add_trend(fig, ends, [lfit["intercept"] + lfit["slope"] * e for e in ends],
+                "droite ajustée")
+plots.add_center(fig, data["others_pct"],
+                 f"autres opérateurs de {NEW_OPERATOR_POST} ({fr(data['others_pct'], 2)} %)",
+                 axis="y")
+show_chart(fig)
+l_res = linear_residuals(learning["pct"], learning.index)
+l_bands = mean_by_band(learning.index, l_res, BANDS)
+fig = plots.scatter(learning.index, l_res, "semaines depuis l'embauche", "résidu (points de %)",
+                    height=260)
+plots.add_center(fig, 0, "0", axis="y")
+plots.add_trend(fig, (l_bands["x_low"] + l_bands["x_high"]) / 2, l_bands["mean"],
+                "moyenne par tranche")
+show_chart(fig)
+zero_week = x_at(lfit, 0)
+late = mean_by_band(learning.index, learning["pct"], BANDS).iloc[-1]
+cols = st.columns(3)
+cols[0].metric("Pente (apprentissage)", f"{fr(lfit['slope'], 3, sign=True)} pt / semaine",
+               help=f"{p_text(lfit['p_value'])}")
+cols[1].metric("R² (apprentissage)", f"{fr(100 * lfit['r2'], 0)} %")
+cols[2].metric("La droite atteint 0 % de rebut", f"semaine {fr(zero_week, 0)}")
+st.markdown(
+    f"La droite semble excellente : pente démontrée, R² de {fr(100 * lfit['r2'], 0)} %. Mais "
+    "ses résidus forment un **arc** ("
+    + " ; ".join(f"{name} {fr(m, 2, sign=True)}" for name, m in zip(BAND_NAMES, l_bands["mean"]))
+    + f") : le rebut baisse vite les premières semaines, puis **plafonne**. Sur les semaines "
+    f"{fr(late['x_low'], 0)} à {fr(late['x_high'], 0)}, {NEW_OPERATOR} fait "
+    f"{fr(late['mean'], 2)} % de rebut en moyenne, presque autant que les autres opérateurs "
+    f"({fr(data['others_pct'], 2)} %) : l'apprentissage est **terminé**, alors que la droite, "
+    "elle, continue de descendre. Une courbe d'apprentissage se décrit par son niveau de "
+    "départ, sa vitesse et son plateau, pas par une pente."
+)
+data_note()
+common_mistake(
+    f"Prolonger une droite au-delà des données. Celle de {NEW_OPERATOR} prédit 0 % de rebut "
+    f"à la semaine {fr(zero_week, 0)}, puis un rebut **négatif** : absurde. Un R² élevé ne "
+    "prouve pas que la ligne droite est la bonne forme ; ce sont les **résidus** qui le "
+    f"disent. De même, la pente d'usure est mesurée sur des outils gardés jusqu'à "
+    f"{int(dense.index.max())} équipes environ : rien ne dit qu'un outil gardé deux fois plus "
+    "longtemps continue sur la même droite (il peut casser)."
+)
 
 footer(CHAPTER)
