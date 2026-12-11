@@ -462,6 +462,34 @@ def scatter(
     return fig
 
 
+def add_trend(
+    fig: go.Figure,
+    x: Sequence[float],
+    y: Sequence[float],
+    name: str,
+    color: str = COMPARISON,
+    dash: bool = False,
+) -> go.Figure:
+    """Ajoute une ligne de tendance (droite ajustée, vrai lien…) sur un nuage de points.
+
+    Règles : trait 2 px ; dash=True pour une référence (le « vrai » lien d'une simulation),
+    trait plein pour ce qu'on calcule ; x trié pour que la ligne ne fasse pas d'allers-retours ;
+    la légende est affichée (le nom dit ce qu'est la ligne).
+
+    Entrée : figure (en général plots.scatter), x, y de la ligne, nom, couleur, pointillés.
+    Exemple : add_trend(fig, [0, 12], [0.6, 1.4], "droite ajustée")
+    """
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    order = np.argsort(x)
+    fig.add_trace(go.Scatter(
+        x=x[order], y=y[order], mode="lines", name=name,
+        line=dict(color=color, width=LINE_WIDTH, dash="dash" if dash else "solid"),
+        hovertemplate="x %{x:.1f}<br>y %{y:.2f}<extra>" + name + "</extra>",
+    ))
+    fig.update_layout(showlegend=True, margin=dict(t=30))
+    return fig
+
+
 def column_chart(
     labels: Sequence[str],
     values: Sequence[float],

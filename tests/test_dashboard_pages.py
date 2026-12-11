@@ -458,3 +458,32 @@ def test_chapter9_application_workshop_kpis():
 
 def _metric_help(at, label):
     return next(m.help for m in at.metric if m.label == label)
+
+
+def test_chapter10_default_slope_proven_with_noise():
+    at = run_page(get_chapter(10).path)
+    assert _metric(at, "Pente retrouvée") == "+0,068 pt / équipe"
+    assert _metric(at, "R²") == "45 %"
+    assert "Fourchette à 95 % : 0,053 à 0,083" in _metric_help(at, "Pente retrouvée")
+    assert any("la hausse est **démontrée**" in m.value for m in at.markdown)
+
+
+def test_chapter10_low_r2_but_proven_and_no_effect():
+    at = run_page(get_chapter(10).path)
+    at.slider[1].set_value(0.6).run()   # beaucoup de bruit : R² faible, pente démontrée
+    assert any("et pourtant la pente est démontrée" in i.value for i in at.info)
+    at.slider[0].set_value(0.0).run()   # aucun effet : la fourchette contient 0
+    assert any("**aucun** effet" in i.value for i in at.info)
+
+
+def test_chapter10_small_effect_and_curve():
+    at = run_page(get_chapter(10).path)
+    at.slider[1].set_value(0.6).run()
+    at.slider[0].set_value(0.02).run()  # petit effet noyé dans le bruit : pas de preuve
+    assert any("ne peut pas la distinguer de 0" in w.value for w in at.warning)
+    at = run_page(get_chapter(10).path)
+    at.radio[0].set_value("courbe").run()
+    start, middle, end = (float(_metric(at, f"Résidu moyen, {b}").replace(",", "."))
+                          for b in ("début", "milieu", "fin"))
+    assert start < 0 < middle and end < 0  # l'arc des résidus
+    assert any("**arc**" in w.value for w in at.warning)

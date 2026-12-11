@@ -146,6 +146,16 @@ def test_scatter():
     assert outliers.name == "aberrants" and marked.layout.showlegend is True
 
 
+def test_add_trend():
+    fig = plots.scatter([1, 2, 3], [3, 2, 1], "x", "y")
+    plots.add_trend(fig, [3, 0], [1, 4], "droite ajustée")
+    plots.add_trend(fig, [0, 3], [4, 0], "vrai lien", color=plots.TEXT_SECONDARY, dash=True)
+    fitted, truth = fig.data[1:]
+    assert list(fitted.x) == [0, 3] and list(fitted.y) == [4, 1]  # x trié
+    assert fitted.line.color == plots.COMPARISON and fitted.line.dash == "solid"
+    assert truth.line.dash == "dash" and fig.layout.showlegend is True
+
+
 
 def test_column_chart_keeps_order():
     fig = plots.column_chart(["lundi", "mardi", "vendredi"], [0.3, 0.1, 0.2], "par jour",

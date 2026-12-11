@@ -3,10 +3,18 @@
 import numpy as np
 import pytest
 
-from qhse.metrics import correlation, partial_correlation, skewness
+from qhse.metrics import (
+    correlation,
+    linear_regression,
+    linear_residuals,
+    mean_by_band,
+    partial_correlation,
+    skewness,
+)
 from qhse.simulation import (
     OUTLIER_CORNERS,
     SHAPES,
+    TREND_SHAPES,
     add_outliers,
     simulate_confounded,
     simulate_correlated,
@@ -17,10 +25,12 @@ from qhse.simulation import (
     simulate_null_p_values,
     simulate_process_change,
     simulate_proportion_detection_rate,
+    simulate_regression,
     simulate_shape,
     simulate_subgroups,
     simulate_two_groups,
     simulate_two_proportions,
+    true_trend,
 )
 
 
@@ -238,3 +248,34 @@ def test_simulate_event_counts():
     assert np.array_equal(simulate_event_counts(24, 1.5), simulate_event_counts(24, 1.5))
     with pytest.raises(ValueError):
         simulate_event_counts(24, 1.0, change_at=30, lam_after=2.0)
+
+
+def test_true_trend_shapes_share_both_ends():
+    for shape in TREND_SHAPES:
+        assert true_trend([0, 12], 0.07, 0.6, 12, shape) == pytest.approx([0.6, 1.44])
+    middle = true_trend(6, 0.07, 0.6, 12, "courbe")
+    assert middle > true_trend(6, 0.07, 0.6, 12, "droite")  # la courbe monte vite puis plafonne
+    with pytest.raises(ValueError):
+        true_trend(1, 0.1, 0, 12, "escalier")
+    with pytest.raises(ValueError):
+        true_trend(1, 0.1, 0, 0)
+
+
+def test_simulate_regression_finds_the_true_slope():
+    x, y = simulate_regression(5000, 0.07, 0.3)
+    assert set(np.unique(x)) == set(range(13)) and (y >= 0).all()
+    fit = linear_regression(x, y)
+    assert fit["slope_low"] < 0.07 < fit["slope_high"]
+    assert fit["intercept"] == pytest.approx(0.6, abs=0.03)
+    x2, y2 = simulate_regression(50, 0.07, 0.3)
+    assert np.array_equal(y2, simulate_regression(50, 0.07, 0.3)[1])  # même graine
+    with pytest.raises(ValueError):
+        simulate_regression(2, 0.07, 0.3)
+    with pytest.raises(ValueError):
+        simulate_regression(50, 0.07, -1)
+
+
+def test_simulate_regression_curve_leaves_an_arc_in_residuals():
+    x, y = simulate_regression(2000, 0.07, 0.1, shape="courbe")
+    start, middle, end = mean_by_band(x, linear_residuals(y, x), 3)["mean"]
+    assert start < 0 < middle and end < 0

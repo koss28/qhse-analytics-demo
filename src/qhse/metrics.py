@@ -959,3 +959,86 @@ def dispersion_index(counts: Sequence[float] | np.ndarray) -> float:
     if len(x) < 2 or x.mean() == 0:
         raise ValueError("il faut au moins 2 périodes et au moins un événement")
     return float(x.var(ddof=1) / x.mean())
+
+
+# --- Régression (chapitre 10) -----------------------------------------------------------------
+
+
+def linear_regression(x: Sequence[float], y: Sequence[float], level: float = 0.95) -> dict:
+    """Droite des moindres carrés y ≈ intercept + slope · x, avec sa fourchette et son R².
+
+    Lecture atelier : x = équipes depuis le changement d'outil, y = taux de rebut (%).
+    La pente (slope) répond à « de combien le rebut monte-t-il à chaque équipe ? ».
+
+    Règles :
+      - droite des moindres carrés : celle qui rend la somme des (écarts verticaux)² minimale ;
+      - fourchette de la pente : pente ± t(n − 2) · erreur-type de la pente (loi de Student,
+        chapitre 6) ; elle suppose des écarts indépendants, de même dispersion partout ;
+      - p_value : test « la vraie pente est nulle » (aucun lien en ligne droite) ;
+      - R² = part de la variation de y expliquée par la droite (0 à 1) ; R² = r² (chapitre 5).
+        Un R² FAIBLE n'empêche pas une pente DÉMONTRÉE : il dit seulement qu'il reste
+        beaucoup de bruit autour de la droite ;
+      - paires avec NaN ignorées ; moins de 3 paires, x ou y constant -> ValueError.
+
+    Étapes : A. paires complètes ; B. droite (scipy.stats.linregress) ;
+             C. fourchette de la pente ; D. dispersion des résidus.
+
+    Entrée : x, y (même longueur), niveau de confiance (0,95 par défaut).
+    Sortie : {"n", "slope", "intercept", "slope_low", "slope_high", "r2", "p_value",
+              "residual_sigma"} (residual_sigma : écart-type des points autour de la droite).
+    Exemple : linear_regression([0, 1, 2, 3], [1.0, 1.1, 1.3, 1.4]) -> pente ≈ 0,14, R² ≈ 0,98.
+    """
+    from scipy.stats import linregress
+    from scipy.stats import t as student
+
+    # A. Paires complètes (même règle que correlation)
+    x, y = _paired(x, y)
+    if len(x) < 3:
+        raise ValueError("il faut au moins 3 paires (x, y)")
+    if x.std() == 0 or y.std() == 0:
+        raise ValueError("x et y ne doivent pas être constants")
+    # B. Droite des moindres carrés
+    fit = linregress(x, y)
+    # C. Fourchette de la pente : n − 2 degrés de liberté (2 paramètres estimés : a et b)
+    margin = student.ppf(0.5 + level / 2, len(x) - 2) * fit.stderr
+    # D. Écart-type des résidus (le bruit qui reste autour de la droite)
+    residuals = y - (fit.intercept + fit.slope * x)
+    sigma = np.sqrt(np.sum(residuals**2) / (len(x) - 2))
+    return {"n": len(x), "slope": float(fit.slope), "intercept": float(fit.intercept),
+            "slope_low": float(fit.slope - margin), "slope_high": float(fit.slope + margin),
+            "r2": float(fit.rvalue**2), "p_value": float(fit.pvalue),
+            "residual_sigma": float(sigma)}
+
+
+def mean_by_band(x: Sequence[float], values: Sequence[float], bands: int = 3) -> pd.DataFrame:
+    """Moyenne de `values` par tranche de x de même largeur (début, milieu, fin…).
+
+    Usage : lire la FORME d'un nuage trop bruité pour l'œil. Sur des résidus, des moyennes
+    toutes proches de 0 = la droite convient ; un « arc » (début et fin négatifs, milieu
+    positif) = le vrai lien est courbe, la droite le résume mal.
+
+    Règles : tranches égales entre min(x) et max(x) (pd.cut, bornes incluses) ; tranche
+    vide -> moyenne NaN, n = 0 ; paires avec NaN ignorées.
+    Entrée : x, valeurs (même longueur), nombre de tranches ≥ 1.
+    Sortie : DataFrame (une ligne par tranche) : x_low, x_high, mean, n.
+    Exemple : mean_by_band([0, 1, 2, 3, 4, 5], [-1, -1, 2, 2, -1, -1], 3)
+              -> moyennes −1, 2, −1 (un arc).
+    """
+    if bands < 1:
+        raise ValueError("bands doit être ≥ 1")
+    x, v = _paired(x, values)
+    if len(x) == 0:
+        raise ValueError("aucune paire complète")
+    # A. Tranches de même largeur ; une seule valeur de x -> une seule tranche utile
+    if x.min() == x.max():
+        edges = np.array([x.min(), x.max()])
+        cut = pd.Series(np.zeros(len(x), dtype=int))
+    else:
+        edges = np.linspace(x.min(), x.max(), bands + 1)
+        cut = pd.Series(pd.cut(x, edges, include_lowest=True, labels=False))
+    # B. Moyenne et effectif par tranche (tranches vides comprises)
+    grouped = pd.Series(v).groupby(cut)
+    index = range(len(edges) - 1)
+    return pd.DataFrame({"x_low": edges[:-1], "x_high": edges[1:],
+                         "mean": grouped.mean().reindex(index).to_numpy(),
+                         "n": grouped.size().reindex(index, fill_value=0).to_numpy()})

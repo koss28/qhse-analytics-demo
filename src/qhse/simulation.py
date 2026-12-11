@@ -364,3 +364,62 @@ def simulate_event_counts(periods: int, lam: float, change_at: int | None = None
             raise ValueError("change_at doit être entre 0 et periods")
         rates[change_at:] = lam if lam_after is None else lam_after
     return np.random.default_rng(seed).poisson(rates)
+
+
+# --- Chapitre 10 : régression -----------------------------------------------------------------
+
+TREND_SHAPES = ("droite", "courbe")
+CURVE_BEND = 4.0   # « courbe » : l'effet atteint ~98 % de son maximum à la fin (1 − e⁻⁴)
+
+
+def true_trend(x: np.ndarray | float, slope: float, intercept: float, x_max: float,
+               shape: str = "droite") -> np.ndarray:
+    """Le VRAI lien (sans bruit) entre x et y, que la régression cherche à retrouver.
+
+    Formes :
+      - "droite" : y = intercept + slope · x (chaque équipe ajoute la même chose) ;
+      - "courbe" : même départ et même arrivée en x_max que la droite, mais l'effet monte
+        vite puis PLAFONNE : y = intercept + slope · x_max · (1 − e^(−k·x/x_max)) / (1 − e^(−k)),
+        k = CURVE_BEND. Une droite ajustée sur ce lien laisse des résidus en arc.
+
+    Entrée : x (valeur ou tableau), pente, ordonnée à l'origine, x_max > 0, forme.
+    Sortie : tableau des y « vrais ».
+    Exemple : true_trend([0, 12], 0.07, 0.6, 12) -> [0,6 ; 1,44] (les deux formes).
+    """
+    if shape not in TREND_SHAPES:
+        raise ValueError(f"forme inconnue : {shape!r} ({', '.join(TREND_SHAPES)})")
+    if x_max <= 0:
+        raise ValueError("x_max doit être > 0")
+    x = np.asarray(x, dtype=float)
+    if shape == "droite":
+        return intercept + slope * x
+    bend = (1 - np.exp(-CURVE_BEND * x / x_max)) / (1 - np.exp(-CURVE_BEND))
+    return intercept + slope * x_max * bend
+
+
+def simulate_regression(n: int, slope: float, noise: float, intercept: float = 0.6,
+                        x_max: int = 12, shape: str = "droite",
+                        seed: int = 42) -> tuple[np.ndarray, np.ndarray]:
+    """n équipes simulées : x = équipes depuis le changement d'outil, y = taux de rebut (%).
+
+    Modèle :
+      A. x entier tiré au hasard entre 0 (outil neuf) et x_max ;
+      B. y = vrai lien (true_trend) + bruit normal d'écart-type `noise` : le hasard d'une
+         équipe (quelques pièces de rebut de plus ou de moins) ;
+      C. un taux de rebut ne peut pas être négatif : y coupé à 0. Rare tant que le bruit
+         reste petit devant le rebut à outil neuf (σ = 0,3 pour 0,6 % : 2 % des équipes à
+         x = 0) ; avec un gros bruit, la coupure aplatit un peu la pente retrouvée.
+
+    Entrée : n ≥ 3, pente (points de % par équipe), bruit σ ≥ 0, rebut à outil neuf (%),
+             x_max (équipes), forme ("droite" ou "courbe"), graine.
+    Sortie : (x, y), deux tableaux de n valeurs.
+    Exemple : simulate_regression(100, 0.07, 0.3) -> pente retrouvée ≈ 0,07 ± 0,02.
+    """
+    if n < 3:
+        raise ValueError("n doit être ≥ 3")
+    if noise < 0:
+        raise ValueError("noise doit être ≥ 0")
+    rng = np.random.default_rng(seed)
+    x = rng.integers(0, x_max + 1, n).astype(float)
+    y = true_trend(x, slope, intercept, x_max, shape) + rng.normal(0, noise, n)
+    return x, np.clip(y, 0, None)

@@ -23,7 +23,9 @@ from qhse.metrics import (
     hourly_counts,
     hours_into_shift,
     late_detection_share,
+    linear_regression,
     linear_residuals,
+    mean_by_band,
     mean_ci,
     mean_ci_table,
     out_of_tolerance_pct,
@@ -562,3 +564,66 @@ def test_dispersion_index():
     assert dispersion_index(counts) == pytest.approx(1.0, abs=0.06)  # Poisson : ≈ 1
     with pytest.raises(ValueError):
         dispersion_index([0, 0, 0])
+
+
+# --- Régression (chapitre 10) ---------------------------------------------------------------
+
+
+def test_linear_regression_exact_line():
+    fit = linear_regression([0, 1, 2, 3], [0.6, 0.7, 0.8, 0.9])
+    assert fit["slope"] == pytest.approx(0.1) and fit["intercept"] == pytest.approx(0.6)
+    assert fit["r2"] == pytest.approx(1.0) and fit["residual_sigma"] == pytest.approx(0, abs=1e-12)
+    assert fit["slope_low"] == pytest.approx(0.1) == fit["slope_high"]  # aucun bruit
+    assert fit["n"] == 4
+
+
+def test_linear_regression_docstring_example_and_r2_is_r_squared():
+    x, y = [0, 1, 2, 3], [1.0, 1.1, 1.3, 1.4]
+    fit = linear_regression(x, y)
+    assert fit["slope"] == pytest.approx(0.14) and fit["r2"] == pytest.approx(0.98)
+    assert fit["r2"] == pytest.approx(correlation(x, y) ** 2)
+    assert fit["slope_low"] < fit["slope"] < fit["slope_high"]
+
+
+def test_linear_regression_against_textbook_formulas():
+    rng = np.random.default_rng(42)
+    x = rng.integers(0, 13, 60).astype(float)
+    y = 0.6 + 0.07 * x + rng.normal(0, 0.3, 60)
+    fit = linear_regression(x, y, level=0.90)
+    sxx = np.sum((x - x.mean()) ** 2)
+    b = np.sum((x - x.mean()) * (y - y.mean())) / sxx
+    a = y.mean() - b * x.mean()
+    s = np.sqrt(np.sum((y - a - b * x) ** 2) / (len(x) - 2))
+    t = critical_value(0.90, len(x) - 1)  # critical_value : n − 1 ddl, ici n − 2 = 59 -> n = 60
+    assert fit["slope"] == pytest.approx(b) and fit["intercept"] == pytest.approx(a)
+    assert fit["residual_sigma"] == pytest.approx(s)
+    assert fit["slope_high"] - fit["slope"] == pytest.approx(t * s / np.sqrt(sxx))
+    assert fit["p_value"] < 0.001
+
+
+def test_linear_regression_ignores_nan_and_rejects_bad_input():
+    fit = linear_regression([0, 1, 2, np.nan, 3], [0, 1, 2, 5, 3.1])
+    assert fit["n"] == 4
+    with pytest.raises(ValueError):
+        linear_regression([1, 2], [1, 2])
+    with pytest.raises(ValueError):
+        linear_regression([1, 1, 1], [1, 2, 3])
+    with pytest.raises(ValueError):
+        linear_regression([1, 2, 3], [1, 2])
+
+
+def test_mean_by_band_shows_an_arc():
+    bands = mean_by_band([0, 1, 2, 3, 4, 5], [-1, -1, 2, 2, -1, -1], 3)
+    assert bands["mean"].tolist() == [-1, 2, -1]
+    assert bands["n"].tolist() == [2, 2, 2]
+    assert bands["x_low"].iloc[0] == 0 and bands["x_high"].iloc[-1] == 5
+
+
+def test_mean_by_band_empty_band_and_edge_cases():
+    bands = mean_by_band([0, 0, 10, 10], [1, 3, 5, 7], 3)
+    assert bands["n"].tolist() == [2, 0, 2]
+    assert bands["mean"].iloc[0] == 2 and np.isnan(bands["mean"].iloc[1])
+    single = mean_by_band([4, 4], [1, 2], 3)
+    assert len(single) == 1 and single["mean"].iloc[0] == 1.5
+    with pytest.raises(ValueError):
+        mean_by_band([1, 2], [1, 2], 0)
