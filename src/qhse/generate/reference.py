@@ -44,22 +44,3 @@ def build_reference_tables(cfg: dict) -> dict[str, pd.DataFrame]:
         df = pd.DataFrame(cfg[table])
         tables[table] = df[columns]  # sélection + ordre des colonnes
     return tables
-
-
-def write_reference_csv(
-    tables: dict[str, pd.DataFrame],
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> list[Path]:
-    """Écrit chaque référentiel dans <output_dir>/<table>.csv (UTF-8, sans index).
-
-    Sortie :
-        liste des chemins des fichiers écrits.
-    """
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for table, df in tables.items():
-        path = output_dir / f"{table}.csv"
-        df.to_csv(path, index=False, encoding="utf-8")
-        paths.append(path)
-    return paths

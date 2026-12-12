@@ -14,12 +14,9 @@ D'où vient chaque type :
 Seuls les postes de production ont des interventions (pas le contrôle).
 """
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md
 INTERVENTION_COLUMNS = ["report_id", "kind", "detail"]
@@ -152,15 +149,3 @@ def build_operator_interventions(
     df = df.sort_values(["report_id", "kind"], ignore_index=True)
     df["kind"] = df["kind"].astype(str)
     return df
-
-
-def write_interventions_csv(
-    df: pd.DataFrame,
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> Path:
-    """Écrit <output_dir>/operator_interventions.csv (UTF-8, sans index) et renvoie le chemin."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "operator_interventions.csv"
-    df.to_csv(path, index=False, encoding="utf-8")
-    return path

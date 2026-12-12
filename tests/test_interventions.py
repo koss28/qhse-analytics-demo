@@ -11,7 +11,6 @@ from qhse.generate.interventions import (
     build_operator_interventions,
     last_day_of_week,
     tool_change_flags,
-    write_interventions_csv,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -112,10 +111,3 @@ def test_cleaning_more_frequent_at_end_of_week(interventions, reports):
 
 def test_reproducible(cfg, reports, interventions):
     pd.testing.assert_frame_equal(interventions, build_operator_interventions(cfg, reports, 42))
-
-
-def test_write_csv(tmp_path, interventions):
-    path = write_interventions_csv(interventions, tmp_path)
-    back = pd.read_csv(path, keep_default_na=False)
-    assert list(back.columns) == INTERVENTION_COLUMNS
-    assert len(back) == len(interventions)

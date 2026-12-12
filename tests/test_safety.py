@@ -18,7 +18,6 @@ from qhse.generate.safety import (
     build_safety_events,
     describe_incidents,
     link_maintenance,
-    write_safety_csv,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -183,11 +182,6 @@ def test_no_exposure_no_event(cfg, reports, maintenance):
 
 def test_reproducible(cfg, reports, maintenance, events):
     pd.testing.assert_frame_equal(events, build_safety_events(cfg, reports, maintenance, 42))
-
-
-def test_write_csv(tmp_path, events):
-    path = write_safety_csv(events, tmp_path)
-    assert list(pd.read_csv(path).columns) == SAFETY_COLUMNS
 
 
 def test_kind_pools_reproducible_across_python_runs():

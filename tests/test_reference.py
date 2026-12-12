@@ -1,13 +1,11 @@
 """Tests des référentiels (qhse.generate.reference)."""
 
-import pandas as pd
 import pytest
 
 from qhse.config import load_plant_config
 from qhse.generate.reference import (
     REFERENCE_COLUMNS,
     build_reference_tables,
-    write_reference_csv,
 )
 
 
@@ -67,19 +65,3 @@ def test_missing_column_raises(cfg):
     broken = {**cfg, "zones": [{"zone_id": "Z9", "name": "Sans responsable"}]}
     with pytest.raises(KeyError):
         build_reference_tables(broken)
-
-
-# --- write_reference_csv ----------------------------------------------------
-
-
-def test_write_creates_one_csv_per_table(tables, tmp_path):
-    paths = write_reference_csv(tables, tmp_path)
-    assert sorted(p.name for p in paths) == sorted(f"{t}.csv" for t in REFERENCE_COLUMNS)
-    assert all(p.exists() for p in paths)
-
-
-def test_csv_roundtrip_keeps_accents_and_rows(tables, tmp_path):
-    write_reference_csv(tables, tmp_path)
-    zones = pd.read_csv(tmp_path / "zones.csv", encoding="utf-8")
-    assert len(zones) == len(tables["zones"])
-    assert "Décolletage" in set(zones["name"])

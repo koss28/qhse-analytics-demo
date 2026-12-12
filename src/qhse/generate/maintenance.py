@@ -18,13 +18,11 @@ apply_maintenance_downtime() reporte ensuite les arrêts machine dans shift_repo
 Paramètres : bloc `maintenance` de config/plant.yaml.
 """
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from qhse.generate.calendar import shift_window
-from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md (« photo » n'est pas générée)
 MAINTENANCE_COLUMNS = [
@@ -359,15 +357,3 @@ def apply_maintenance_downtime(
     out["qty_produced"] = np.round(out["qty_produced"].to_numpy() * ratio).astype(int)
     out["downtime_min"] = new_dt.astype(int)
     return out
-
-
-def write_maintenance_csv(
-    df: pd.DataFrame,
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> Path:
-    """Écrit <output_dir>/maintenance_events.csv (UTF-8, sans index) et renvoie le chemin."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "maintenance_events.csv"
-    df.to_csv(path, index=False, encoding="utf-8")
-    return path

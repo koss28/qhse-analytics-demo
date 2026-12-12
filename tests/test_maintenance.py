@@ -12,7 +12,6 @@ from qhse.generate.maintenance import (
     failure_positions,
     preventive_positions,
     workstation_slots,
-    write_maintenance_csv,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -170,8 +169,3 @@ def test_downtime_single_event(cfg, reports):
 def test_no_stop_no_change(cfg, reports, events):
     out = apply_maintenance_downtime(cfg, reports, events.assign(machine_stopped=False))
     pd.testing.assert_frame_equal(out, reports)
-
-
-def test_write_csv(tmp_path, events):
-    path = write_maintenance_csv(events, tmp_path)
-    assert list(pd.read_csv(path).columns) == MAINTENANCE_COLUMNS

@@ -17,13 +17,11 @@ Qui trouve quoi :
 Paramètres : bloc `quality` de config/plant.yaml.
 """
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from qhse.generate.calendar import TIMEZONE, shift_window
-from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md
 DEFECT_COUNT_COLUMNS = [
@@ -554,19 +552,3 @@ def build_measurements(
 
 
 # --- Écriture -----------------------------------------------------------------
-
-
-def write_quality_csv(
-    defect_counts: pd.DataFrame,
-    measurements: pd.DataFrame,
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> list[Path]:
-    """Écrit defect_counts.csv et measurements.csv (UTF-8, sans index). Sortie : les chemins."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for name, df in (("defect_counts", defect_counts), ("measurements", measurements)):
-        path = output_dir / f"{name}.csv"
-        df.to_csv(path, index=False, encoding="utf-8")
-        paths.append(path)
-    return paths

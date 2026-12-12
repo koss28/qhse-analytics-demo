@@ -19,13 +19,11 @@ les scénarios agissent via extra_exposure (voir scenarios.py, pipeline.py).
 Paramètres : bloc `safety` de config/plant.yaml.
 """
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from qhse.generate.calendar import shift_window
-from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md
 SAFETY_COLUMNS = [
@@ -319,15 +317,3 @@ def build_safety_events(
     df = df.sort_values(["occurred_at", "workstation_id"], ignore_index=True)
     df["event_id"] = np.arange(1, len(df) + 1)
     return df[SAFETY_COLUMNS]
-
-
-def write_safety_csv(
-    df: pd.DataFrame,
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> Path:
-    """Écrit <output_dir>/safety_events.csv (UTF-8, sans index) et renvoie le chemin."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "safety_events.csv"
-    df.to_csv(path, index=False, encoding="utf-8")
-    return path

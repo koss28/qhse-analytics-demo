@@ -15,7 +15,6 @@ from qhse.generate.quality import (
     build_measurements,
     defect_rates,
     process_params,
-    write_quality_csv,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -279,14 +278,3 @@ def test_measurements_capability_close_to_target(cfg, measures, reports):
 
 def test_measurements_reproducible(cfg, reports, measures):
     pd.testing.assert_frame_equal(measures, build_measurements(cfg, reports, seed=42))
-
-
-# --- Écriture -----------------------------------------------------------------
-
-
-def test_write_quality_csv(tmp_path, defects, measures):
-    paths = write_quality_csv(defects, measures, tmp_path)
-    assert [p.name for p in paths] == ["defect_counts.csv", "measurements.csv"]
-    back = pd.read_csv(paths[0])
-    assert list(back.columns) == DEFECT_COUNT_COLUMNS
-    assert len(back) == len(defects)

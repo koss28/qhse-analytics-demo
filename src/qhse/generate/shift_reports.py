@@ -4,13 +4,11 @@ Une ligne = une personne × un poste × une équipe × un jour (docs/data_model.
 Ce module produit la base « normale » ; les scénarios agissent en aval (voir pipeline.py).
 """
 
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from qhse.generate.calendar import working_days
-from qhse.generate.reference import DEFAULT_OUTPUT_DIR
 
 # Colonnes dans l'ordre de docs/data_model.md.
 # « photo » n'est pas générée (fichier joint, utile seulement dans le projet 2).
@@ -224,15 +222,3 @@ def build_shift_reports(cfg: dict, seed: int = 42) -> pd.DataFrame:
     df["report_id"] = np.arange(1, len(df) + 1)
     df["comment"] = ""  # texte libre facultatif : vide dans les données de base
     return df[SHIFT_REPORT_COLUMNS]
-
-
-def write_shift_reports_csv(
-    df: pd.DataFrame,
-    output_dir: Path | str = DEFAULT_OUTPUT_DIR,
-) -> Path:
-    """Écrit <output_dir>/shift_reports.csv (UTF-8, sans index) et renvoie le chemin."""
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / "shift_reports.csv"
-    df.to_csv(path, index=False, encoding="utf-8")
-    return path
