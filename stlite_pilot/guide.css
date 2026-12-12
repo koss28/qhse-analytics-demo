@@ -105,7 +105,7 @@
 /* --- E. Chiffres clés (st.metric) : 36 px par défaut, trop gros sur téléphone --------------- */
 @media (max-width: 639px) {
   #root [data-testid="stMetricValue"],
-  #root [data-testid="stMetricValue"] p { font-size: 1.4rem; line-height: 1.25; }
+  #root [data-testid="stMetricValue"] p { font-size: 1.2rem; line-height: 1.25; }
 }
 
 /* --- F. Ordinateur : titres centrés --------------------------------------------------------
