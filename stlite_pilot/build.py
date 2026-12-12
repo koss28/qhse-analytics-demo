@@ -16,7 +16,8 @@ Deux cibles :
      src/qhse/), donc data/app, config/ et reports/ doivent être au même endroit relatif ;
   C. copier le lanceur de la cible dans build/<cible>/app/dashboard/ ;
   D. écrire build/<cible>/files.json : la liste des fichiers que stlite monte dans Pyodide ;
-  E. copier index.html (page d'accueil avec l'écran de chargement) et .nojekyll (sans lui,
+  E. copier index.html (page d'accueil avec l'écran de chargement), guide.css (titres plus petits,
+     liens en cartes : lecture sur téléphone) et .nojekyll (sans lui,
      GitHub Pages ignore les fichiers commençant par « _ », donc les __init__.py).
 
 Entrée : --target chapitre08 | guide. Sortie : dossier build/<cible>/, résumé affiché.
@@ -118,9 +119,10 @@ def build(target: str) -> list[str]:
                 "files": {rel: f"{APP_SUBDIR}/{rel}" for rel in mounted}}
     (out_dir / "files.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    # E. page d'accueil (titre de l'onglet selon la cible) et .nojekyll
+    # E. page d'accueil (titre de l'onglet selon la cible), styles du pilote et .nojekyll
     html = (PILOT_DIR / "index.html").read_text(encoding="utf-8")
     (out_dir / "index.html").write_text(html.replace("{{TITLE}}", title), encoding="utf-8")
+    shutil.copy2(PILOT_DIR / "guide.css", out_dir / "guide.css")
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     return mounted
 

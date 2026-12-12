@@ -1,0 +1,81 @@
+/* Styles du pilote stlite (le guide lu surtout sur TÉLÉPHONE).
+   stlite dessine Streamlit directement dans la page (pas d'iframe) : ces règles s'appliquent aux
+   pages du guide sans modifier leur code. Le préfixe #root rend chaque règle plus forte que les
+   classes générées par Streamlit.
+
+   A. Titres plus petits : sur un écran de 390 px, un titre de 44 px prend trois lignes.
+   B. Liens vers les pages (st.page_link) en « cartes » : on voit tout de suite où toucher.
+   C. Moins d'espace vide au-dessus du titre sur téléphone. */
+
+/* --- A. Titres : téléphone d'abord, un peu plus grands sur ordinateur ------------------------ */
+#root [data-testid="stMain"] h1 { font-size: 1.75rem; line-height: 1.2; }
+#root [data-testid="stMain"] h2 { font-size: 1.35rem; line-height: 1.25; }
+#root [data-testid="stMain"] h3 { font-size: 1.2rem; line-height: 1.3; }
+#root [data-testid="stMain"] h4 { font-size: 1.05rem; line-height: 1.3; }
+
+@media (min-width: 640px) {
+  #root [data-testid="stMain"] h1 { font-size: 2.1rem; }
+  #root [data-testid="stMain"] h2 { font-size: 1.6rem; }
+  #root [data-testid="stMain"] h3 { font-size: 1.4rem; }
+  #root [data-testid="stMain"] h4 { font-size: 1.15rem; }
+}
+
+/* --- B. Liens vers les pages : une carte cliquable avec une flèche --------------------------- */
+#root [data-testid="stPageLink"] a {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 48px;                    /* cible tactile confortable (≥ 44-48 px) */
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #d5d8e0;
+  border-left: 4px solid #ff4b4b;      /* rouge Streamlit : repère visuel « à toucher » */
+  border-radius: 0.6rem;
+  background: #f6f7fa;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+/* Toutes les cartes de la même largeur : Streamlit donne au conteneur du lien la largeur de son
+   texte (« content ») ; on l'étire sur toute la colonne, à chaque niveau */
+#root [data-testid="stElementContainer"]:has(> [data-testid="stPageLink"]),
+#root [data-testid="stPageLink"],
+#root [data-testid="stPageLink"] > div { width: 100% !important; max-width: none; align-self: stretch; }
+/* Le texte prend la place libre et passe à la ligne au lieu d'être coupé par « … » ;
+   l'icône éventuelle (📄 Synthèse) garde sa petite taille */
+#root [data-testid="stPageLink"] a > span:last-of-type { flex: 1; }
+#root [data-testid="stPageLink"] a > span:not(:last-of-type) { flex: none; margin-right: 0.5rem; }
+#root [data-testid="stPageLink"] a span,
+#root [data-testid="stPageLink"] a p {
+  max-width: none;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+#root [data-testid="stPageLink"] a p {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;                   /* titre sur deux lignes : lignes serrées, pas espacées */
+  font-weight: 600;
+  color: #1f2a44;
+}
+#root [data-testid="stPageLink"] a::after {
+  content: "›";
+  margin-left: 0.75rem;
+  font-size: 1.6rem;
+  line-height: 1;
+  color: #ff4b4b;
+}
+#root [data-testid="stPageLink"] a:hover,
+#root [data-testid="stPageLink"] a:active { background: #ffeded; }
+
+/* La question sous un lien (st.caption) se colle à sa carte : elle en fait partie */
+#root [data-testid="stElementContainer"]:has([data-testid="stPageLink"])
+  + [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) {
+  margin-top: -0.6rem;
+  padding-left: 0.3rem;
+}
+
+/* --- C. Téléphone : moins de marge en haut de page ------------------------------------------ */
+@media (max-width: 639px) {
+  #root [data-testid="stMainBlockContainer"] { padding-top: 3rem; }
+}

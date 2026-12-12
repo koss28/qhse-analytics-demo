@@ -20,6 +20,7 @@ python -m http.server 8000 --directory stlite_pilot/build/guide      # зате�
 | `pilot_app.py` | точка входа главы 08: добавляет `src/` в `sys.path` (в Pyodide нет `pip install -e .`), регистрирует только главу 08 через `st.navigation`, печатает версии пакетов («Diagnostic stlite») |
 | `pilot_guide.py` | точка входа всего гида: то же, но регистрирует `app.py` + все `pages/*.py` по порядку имён |
 | `index.html` | заставка «Chargement… 20 à 30 secondes» + `mount()` из @stlite/browser (общая для обеих целей) |
+| `guide.css` | стили только пилота (для телефона): заголовки меньше (h1 44 → 28 px, h2 36 → 22 px на телефоне), ссылки `st.page_link` — карточки во всю ширину со стрелкой «›», высота ≥ 48 px. Код страниц не меняется; перенести в основное приложение можно позже через `st.markdown("<style>…")` в `ui.page_setup` |
 
 ## Публикация (вариант A, 12.12.2026)
 
