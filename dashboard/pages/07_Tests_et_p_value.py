@@ -13,6 +13,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
+from qhse.choices import AFTER_REPAIR_H, ALPHA, ATTENTION_KINDS, LAST_HOURS, SHIFT_LENGTH
 from qhse.config import load_plant_config
 from qhse.metrics import (
     bonferroni_alpha,
@@ -57,10 +58,6 @@ N_FAMILIES = 2000     # séries de k tests pour « au moins une fausse alerte »
 # Bonferroni écarte, comme dans une série typique ; le bloc 2 garde la graine 42.
 MULTI_SEED_OFFSET = 8
 # Application : choix d'analyse (pas des paramètres du générateur)
-ALPHA = 0.05
-SHIFT_LENGTH, LAST_HOURS = 8, 2   # équipes de 8 h ; « fin d'équipe » = 2 dernières heures
-ATTENTION_KINDS = ["soins", "accident_sans_arret", "presqu_accident"]  # liés à l'inattention
-AFTER_REPAIR_H = 24               # redémarrage et réglages après une réparation
 
 
 @st.cache_data(show_spinner=False)

@@ -15,6 +15,24 @@ répétés ici en constantes, avec le chapitre d'origine.
 import numpy as np
 import pandas as pd
 
+from qhse.choices import (
+    AFTER_REPAIR_H,
+    ALPHA,
+    ATTENTION_KINDS,
+    DRIFT_MACHINE,
+    DRIFT_REFERENCE,
+    DRIFT_WINDOW_DAYS,
+    INSPECTION_POST,
+    LAST_HOURS,
+    NEW_OPERATOR,
+    NEW_OPERATOR_POST,
+    OLD_MACHINE,
+    SHIFT_LENGTH,
+    SUPPLIER_CHANGE,
+    SUPPLIER_WINDOW,
+    UNMEASURED,
+    WEAR_EXCLUDED,
+)
 from qhse.data import measurements_with_parts
 from qhse.kpi import running_hours
 from qhse.metrics import (
@@ -37,8 +55,6 @@ from qhse.metrics import (
 from qhse.spc import alert_lead_times, gap_to_reference, xbar_r
 from qhse.text import fr
 
-ALPHA = 0.05
-
 # Clé des réponses (docs/scenarios.md) :
 # (numéro, phénomène caché, effet caché, chapitres où le guide le cherche, leurre ?)
 KEY = [
@@ -59,17 +75,6 @@ KEY = [
 ]
 VERDICTS = ("trouvé", "manqué", "fausse alerte", "leurre écarté", "non étudié")
 
-# Choix d'analyse des chapitres (répétés ici, voir le chapitre cité)
-M07_REFERENCE, M07_WINDOW_DAYS = 100, 21                       # chapitre 4
-SHIFT_LENGTH, LAST_HOURS = 8, 2                                # chapitre 7
-ATTENTION_KINDS = ["soins", "accident_sans_arret", "presqu_accident"]
-AFTER_REPAIR_H = 24
-SUPPLIER_CHANGE, SUPPLIER_WINDOW = pd.Timestamp("2025-02-03"), pd.Timedelta(weeks=8)  # ch. 8
-UNMEASURED = ["M09", "M10"]
-NEW_OPERATOR, NEW_OPERATOR_POST = "E041", "M07"
-WEAR_EXCLUDED = ["M07", "M12"]                                 # chapitres 8 et 10
-OLD_MACHINE = "M12"                                            # chapitre 9
-INSPECTION_POST = "C01"                                        # chapitre 11
 
 
 def verdict(found: bool | None, decoy: bool) -> str:
@@ -97,14 +102,14 @@ def _result(method: str, result: str, found: bool | None, p_value: float = np.na
 
 def _check_1(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     """Chapitre 4 : la carte X̄ de M07 annonce-t-elle les casses de broche ?"""
-    own = m[(m["measured_by_ws"] == "M07") & (m["origin_workstation_id"] == "M07")]
+    own = m[(m["measured_by_ws"] == DRIFT_MACHINE) & (m["origin_workstation_id"] == DRIFT_MACHINE)]
     own = own.sort_values("measured_at")
-    stats, _ = xbar_r(own["d1_pos"], own["report_id"], reference=M07_REFERENCE)
+    stats, _ = xbar_r(own["d1_pos"], own["report_id"], reference=DRIFT_REFERENCE)
     stats = stats.join(own.groupby("report_id")["measured_at"].min().rename("time"))
     events = t["maintenance_events"]
-    breaks = events.loc[(events["workstation_id"] == "M07") & (events["kind"] == "panne")
+    breaks = events.loc[(events["workstation_id"] == DRIFT_MACHINE) & (events["kind"] == "panne")
                         & (events["parts_replaced"] == "broche"), "start_at"]
-    lead, _ = alert_lead_times(stats["time"], stats["xbar_out"], list(breaks), M07_WINDOW_DAYS)
+    lead, _ = alert_lead_times(stats["time"], stats["xbar_out"], list(breaks), DRIFT_WINDOW_DAYS)
     announced = int(lead["days_before"].notna().sum())
     return _result("carte X̄/R, alerte avant la casse",
                    f"{announced} casses sur {len(lead)} annoncées par la carte X̄",

@@ -13,6 +13,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
+from qhse.choices import OLD_MACHINE
 from qhse.metrics import (
     correlation,
     daily_scrap,
@@ -41,7 +42,6 @@ CHAPTER = get_chapter(5)
 N_CONFOUNDED = 200  # équipes simulées pour l'exemple du facteur caché
 BEFORE, AFTER = 10, 5  # jours ouvrés regardés avant / après une panne
 PEAK_WINDOW = 8        # jours avant la casse résumés dans le texte
-OLD_MACHINE = "M12"
 
 
 @st.cache_data(show_spinner="Rebut autour des pannes…")

@@ -15,6 +15,15 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
+from qhse.choices import (
+    ALPHA,
+    NEW_OPERATOR,
+    NEW_OPERATOR_POST,
+    SUPPLIER_CHANGE,
+    SUPPLIER_WINDOW,
+    UNMEASURED,
+    WEAR_EXCLUDED,
+)
 from qhse.metrics import (
     chi2_test,
     late_detection_share,
@@ -48,19 +57,13 @@ from ui import (
 )
 
 CHAPTER = get_chapter(8)
-ALPHA = 0.05
 POWER = 0.8          # « 80 % de chances de voir l'effet » : la puissance visée d'habitude
 N_RUNS = 2000        # comparaisons simulées pour le taux de détection
 N_SHIFTS, CHANGE_AT = 40, 20   # carte p : 40 équipes, nouveau fournisseur à partir de la 21e
-# Application : faits connus de l'atelier (achats, RH, équipement), pas des paramètres du générateur
-SUPPLIER_CHANGE = pd.Timestamp("2025-02-03")   # 1re livraison du nouveau fournisseur de barres
-COMPARE_WINDOW = pd.Timedelta(weeks=8)         # « deux mois » avant / après, pour le χ²
-UNMEASURED = ["M09", "M10"]                    # fraiseuses sans mesure de Ø1 / Ø2 au poste
+# Application : faits connus de l'atelier (achats, RH, équipement) -> qhse.choices
 UNMEASURED_LABEL, OTHER_MACHINES = " et ".join(UNMEASURED), "autres machines"
-NEW_OPERATOR, NEW_OPERATOR_POST = "E041", "M07"
 OTHER_OPERATORS = "autres opérateurs"
 MAX_SINCE_TOOL = 8                             # « 8 équipes ou plus » : peu d'outils durent plus
-WEAR_EXCLUDED = ["M07", "M12"]                 # rebut dominé par une autre cause (ch. 4 et 5)
 
 
 @st.cache_data(show_spinner=False)
@@ -273,10 +276,10 @@ fig = plots.control_chart(supplier.index, 100 * weekly["p"], 100 * p_bar_bav,
                           out=weekly["out"], center_label="p̄", x_title="semaine")
 show_chart(fig)
 alarm_weeks = supplier.index[weekly["out"].to_numpy()]
-before = supplier[(supplier.index >= SUPPLIER_CHANGE - COMPARE_WINDOW)
+before = supplier[(supplier.index >= SUPPLIER_CHANGE - SUPPLIER_WINDOW)
                   & (supplier.index < SUPPLIER_CHANGE)]
 after = supplier[(supplier.index >= SUPPLIER_CHANGE)
-                 & (supplier.index < SUPPLIER_CHANGE + COMPARE_WINDOW)]
+                 & (supplier.index < SUPPLIER_CHANGE + SUPPLIER_WINDOW)]
 bav_test = two_proportion_test(int(before["defects"].sum()), int(before["produced"].sum()),
                                int(after["defects"].sum()), int(after["produced"].sum()))
 cols = st.columns(3)

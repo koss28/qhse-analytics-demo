@@ -14,6 +14,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
+from qhse.choices import ALPHA, NEW_OPERATOR, NEW_OPERATOR_POST, WEAR_EXCLUDED
 from qhse.metrics import (
     before_events,
     linear_regression,
@@ -45,14 +46,11 @@ X_MAX = 12            # équipes depuis le changement d'outil : 0 (outil neuf) �
 NEW_TOOL_SCRAP = 0.6  # rebut à outil neuf (%), comme une machine de l'atelier
 BANDS = 3             # résidus résumés en début / milieu / fin
 BAND_NAMES = ["début", "milieu", "fin"]
-ALPHA = 0.05
 LOW_R2 = 0.3          # en dessous : « beaucoup de bruit autour de la droite »
 X_TITLE = "équipes depuis le changement d'outil"
 # Application : faits connus de l'atelier (équipement, RH, chapitres précédents)
-WEAR_EXCLUDED = ["M07", "M12"]   # rebut dominé par une autre cause (chapitres 4 et 5)
 MIN_SHIFTS = 50                  # moyenne par nombre d'équipes tracée s'il y a ≥ 50 équipes
 X_REF = 6                        # 6 équipes = 3 jours en 2 × 8 : repère pour lire la pente
-NEW_OPERATOR, NEW_OPERATOR_POST = "E041", "M07"
 LEARNING_WEEKS = 26              # les six premiers mois après l'embauche
 DRIFT_DAYS = 14                  # M07 dérive dans les deux semaines avant une casse de broche
 

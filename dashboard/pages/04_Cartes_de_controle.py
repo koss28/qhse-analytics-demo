@@ -14,6 +14,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_measurements, load_tables
 from qhse import plots
+from qhse.choices import DRIFT_MACHINE, DRIFT_REFERENCE, DRIFT_WINDOW_DAYS
 from qhse.simulation import simulate_process_change
 from qhse.spc import (
     A2,
@@ -55,11 +56,7 @@ CHANGE_AT = 25     # la machine change à partir de la 26e équipe
 # Avec « Nouveau tirage », une fausse alerte peut apparaître : c'est réel (bloc « vitesse »).
 DEFAULT_SEED = 49
 SHIFTS = np.arange(0.0, 3.01, 0.25)  # décalages de la courbe « vitesse de détection »
-# Application : M07, limites sur ses 100 premières équipes (janvier – mars 2024, avant toute
-# casse) ; une alerte « utile » tombe dans les 3 semaines qui précèdent une casse de broche.
-MACHINE = "M07"
-DATA_REFERENCE = 100
-WINDOW_DAYS = 21
+# Application : DRIFT_MACHINE (M07), DRIFT_REFERENCE, DRIFT_WINDOW_DAYS -> qhse.choices.
 SHIFTS_PER_WEEK = 10  # 2 équipes × 5 jours : pour traduire des équipes en semaines
 
 
@@ -263,17 +260,18 @@ st.markdown(
 # --- 4. Application aux données de l'atelier ----------------------------------------------
 block_header(4)
 st.markdown(
-    f"Données : l'**autocontrôle** du diamètre 1 de **{MACHINE}** pendant 2 ans (5 pièces par "
-    f"équipe), en position dans la tolérance (−1 et +1 = limites). Les limites de contrôle "
-    f"sont calculées sur ses **{DATA_REFERENCE} premières équipes** (début 2024, avant toute "
+    f"Données : l'**autocontrôle** du diamètre 1 de **{DRIFT_MACHINE}** pendant 2 ans "
+    f"(5 pièces par équipe), en position dans la tolérance (−1 et +1 = limites). "
+    f"Les limites de contrôle "
+    f"sont calculées sur ses **{DRIFT_REFERENCE} premières équipes** (début 2024, avant toute "
     "casse), puis gardées. Les **casses de broche** viennent du registre de maintenance."
 )
 data_rules = st.toggle("Ajouter les règles des séries", key="rules_data",
                        help="Comme au bloc 2 : plus d'alertes, plus tôt, mais aussi pour rien")
-measures = machine_subgroups(MACHINE)
-breaks = spindle_breaks(MACHINE)
+measures = machine_subgroups(DRIFT_MACHINE)
+breaks = spindle_breaks(DRIFT_MACHINE)
 data_stats, data_limits = xbar_r(measures["d1_pos"], measures["report_id"],
-                                 reference=DATA_REFERENCE, rules=data_rules)
+                                 reference=DRIFT_REFERENCE, rules=data_rules)
 data_stats = data_stats.join(measures.groupby("report_id")["measured_at"].min().rename("time"))
 
 
@@ -284,11 +282,11 @@ def _breaks(fig):
     return fig
 
 
-st.markdown(f"**Carte R de {MACHINE}**")
+st.markdown(f"**Carte R de {DRIFT_MACHINE}**")
 show_chart(_breaks(plots.control_chart(
     data_stats["time"], data_stats["range"], data_limits["r_center"], data_limits["r_lcl"],
     data_limits["r_ucl"], "étendue R", data_stats["r_out"], "R̄", "date")))
-st.markdown(f"**Carte X̄ de {MACHINE}**")
+st.markdown(f"**Carte X̄ de {DRIFT_MACHINE}**")
 show_chart(_breaks(plots.control_chart(
     data_stats["time"], data_stats["mean"], data_limits["xbar_center"],
     data_limits["xbar_lcl"], data_limits["xbar_ucl"], "moyenne x̄", data_stats["xbar_out"],
@@ -296,7 +294,7 @@ show_chart(_breaks(plots.control_chart(
 
 # B. Avant chaque casse : quand la carte X̄ a-t-elle donné l'alerte ?
 lead, others = alert_lead_times(data_stats["time"], data_stats["xbar_out"],
-                                list(breaks["start_at"]), WINDOW_DAYS)
+                                list(breaks["start_at"]), DRIFT_WINDOW_DAYS)
 st.dataframe(
     pd.DataFrame({
         "casse de broche": lead["event"].dt.strftime("%d/%m/%Y"),
@@ -309,7 +307,7 @@ st.dataframe(
 hours_lost = float((breaks["end_at"] - breaks["start_at"]).dt.total_seconds().sum() / 3600)
 cols = st.columns(3)
 cols[0].metric("Casses annoncées à l'avance", f"{int(lead['days_before'].notna().sum())} / "
-               f"{len(lead)}", help=f"Alerte dans les {WINDOW_DAYS} jours avant la casse")
+               f"{len(lead)}", help=f"Alerte dans les {DRIFT_WINDOW_DAYS} jours avant la casse")
 cols[1].metric("Autres alertes en 2 ans", others,
                help="Alertes sans casse dans les 3 semaines suivantes")
 cols[2].metric("Arrêt des casses", f"{fr(hours_lost, 0)} h",
@@ -339,11 +337,11 @@ if data_rules:
 # D. Erreur fréquente, chiffrée sur ces données
 beyond_tolerance = data_stats["mean"].abs() > 1  # moyenne hors tolérance (± 1)
 tol_lead, _ = alert_lead_times(data_stats["time"], beyond_tolerance, list(breaks["start_at"]),
-                               WINDOW_DAYS)
+                               DRIFT_WINDOW_DAYS)
 data_note()
 common_mistake(
     "Surveiller les moyennes avec les **limites de tolérance** au lieu des limites de "
-    f"contrôle. Sur {MACHINE}, en 2 ans, **{int(beyond_tolerance.sum())}** moyenne(s) de "
+    f"contrôle. Sur {DRIFT_MACHINE}, en 2 ans, **{int(beyond_tolerance.sum())}** moyenne(s) de "
     "5 pièces sont sorties de la tolérance : une telle « carte » aurait annoncé "
     f"**{int(tol_lead['days_before'].notna().sum())} casse(s) sur {len(tol_lead)}**. Les limites "
     "de contrôle (voix de la machine) voient la dérive bien avant que la tolérance (voix du "

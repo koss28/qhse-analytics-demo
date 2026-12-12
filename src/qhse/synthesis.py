@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from qhse.choices import BIASED_CONTROLLER, INSPECTION_POST, OLD_MACHINE, UNMEASURED, WEAR_EXCLUDED
 from qhse.config import load_plant_config
 from qhse.costs import attributable_cost, defect_costs, downtime_costs, post_costs
 from qhse.data import read_app_tables
@@ -23,10 +24,6 @@ from qhse.verification import guide_findings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PDF_PATH = PROJECT_ROOT / "reports" / "synthese_direction.pdf"
-OLD_MACHINE = "M12"                     # chapitres 2, 5, 9
-UNMEASURED = ["M09", "M10"]             # chapitre 8
-WEAR_EXCLUDED = ["M07", "M12"]          # chapitre 10
-BIASED_CONTROLLER, INSPECTION_POST = "E031", "C01"   # chapitre 11
 
 
 def _wear_cost(t: dict, defects: pd.DataFrame) -> tuple[float, float, float]:

@@ -13,6 +13,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
+from qhse.choices import ALPHA, OLD_MACHINE
 from qhse.config import load_plant_config
 from qhse.kpi import (
     frequency_rate,
@@ -54,11 +55,9 @@ WORRY = 3                    # « trois accidents ce mois-ci » : le mois qui in
 ALERT_RISK = 0.01            # seuil d'alerte : moins de 1 % de chances par malchance seule
 K_MAX = 10                   # nombres d'accidents affichés : 0 à 10
 # Application : choix d'analyse
-ALPHA = 0.05
 STAFF_ROLES = ["operateur", "controleur"]      # personnel dont les heures sont connues
 ACCIDENTS = ["accident_arret", "accident_sans_arret"]
 INJURIES = ["soins", *ACCIDENTS]               # toutes les blessures (victime identifiée)
-OLD_MACHINE = "M12"                            # machine ancienne (chapitres 2, 5, 6)
 
 
 @st.cache_data(show_spinner=False)

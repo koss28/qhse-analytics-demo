@@ -13,6 +13,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_measurements, load_tables
 from qhse import plots
+from qhse.choices import ALPHA, INSPECTION_POST
 from qhse.metrics import anova_oneway, mean_ci
 from qhse.simulation import simulate_gauge
 from qhse.spc import (
@@ -45,10 +46,8 @@ TOL = 10.0        # tolérance ± 10 µm, comme un Ø1 typique de l'atelier
 N_PIECES = 5000   # pièces simulées : assez pour voir quelques pièces vraiment mauvaises
 UNIT = "µm d'écart au nominal"
 # Application : faits connus de l'atelier (organisation du contrôle)
-INSPECTION_POST = "C01"          # contrôle en cours : prélèvements sur les machines
 SAME_CONDITIONS = ["origin_workstation_id", "date", "shift"]   # même machine, jour, équipe
 SHIFT_NAMES = {"matin": "matin", "apres_midi": "après-midi"}
-ALPHA = 0.05
 
 
 @st.cache_data(show_spinner="Mesures des contrôleurs…")

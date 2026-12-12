@@ -13,6 +13,7 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_measurements, load_tables
 from qhse import plots
+from qhse.choices import OLD_MACHINE
 from qhse.metrics import (
     coverage_pct,
     critical_value,
@@ -42,7 +43,6 @@ TRUE_MEAN, SIGMA = 0.0, 3.0  # machine simulée : écart au nominal (µm)
 N_SAMPLES = 50               # intervalles affichés
 N_LONG_RUN = 10_000          # tirages pour la couverture « à long terme »
 LEVELS = [0.80, 0.90, 0.95, 0.99]
-OLD_MACHINE = "M12"
 # Périodes d'observation du rebut (dates incluses / exclues) ; None = les 2 ans
 PERIODS = {
     "une semaine": ("2025-01-06", "2025-01-11"),
