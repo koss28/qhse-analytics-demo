@@ -59,6 +59,20 @@ def test_rates_by_group():
     assert table.loc["A", "p_vs_rest"] < 0.01  # 10 contre 1 sur 15 000 h
 
 
+def test_rates_by_group_ties_have_fixed_order():
+    # Trois postes à 0 événement : même taux (0), l'ordre ne doit pas dépendre du hasard du tri
+    counts = pd.Series({"Z": 3})
+    hours = pd.Series({"M10": 8_000.0, "Z": 10_000.0, "A01": 3_000.0, "B02": 3_000.0})
+    table = rates_by_group(counts, hours, per=1e5)
+    # Z (seul à avoir des événements) ; puis à 0 : moins d'heures = borne haute plus large
+    # d'abord (A01 et B02, ex-aequo complets : ordre des noms), M10 en dernier
+    assert list(table.index) == ["Z", "A01", "B02", "M10"]
+    assert table.loc["A01", "high"] > table.loc["M10", "high"]
+    # même résultat quel que soit l'ordre d'entrée des groupes
+    shuffled = rates_by_group(counts, hours[["A01", "M10", "B02", "Z"]], per=1e5)
+    assert list(shuffled.index) == list(table.index)
+
+
 def test_mtbf_table():
     table = mtbf_table(pd.Series({"A": 50}), pd.Series({"A": 7_500.0, "B": 1_000.0}))
     assert table.loc["A", "mtbf"] == 150.0

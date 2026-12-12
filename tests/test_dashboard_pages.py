@@ -130,6 +130,27 @@ def test_french_number_format():
     assert fr(-2.25, 2, unit=" µm") == "-2,25 µm"
 
 
+def test_page_style_wraps_common_css(tmp_path):
+    from ui import STYLE_PATH, page_style
+
+    # A. la feuille du guide : une balise <style>, les 6 règles annoncées (A à F)
+    css = page_style()
+    assert css.startswith("<style>") and css.rstrip().endswith("</style>")
+    for part in ["--- A.", "--- B.", "--- C.", "--- D.", "--- E.", "--- F."]:
+        assert part in css
+    assert STYLE_PATH.name == "style.css"
+    # B. n'importe quel fichier : contenu repris tel quel
+    other = tmp_path / "x.css"
+    other.write_text("h1 { color: red; }", encoding="utf-8")
+    assert page_style(other) == "<style>\nh1 { color: red; }\n</style>"
+
+
+def test_pages_apply_common_style():
+    # page_setup ajoute la feuille via st.html (pas st.markdown : les tests de texte ne bougent pas)
+    at = run_page(DASHBOARD / "app.py")
+    assert any("stPageLink" in h.proto.body for h in at.get("html"))
+
+
 # --- Chapitre 2 ----------------------------------------------------------------------------
 
 
@@ -454,6 +475,9 @@ def test_chapter9_application_workshop_kpis():
     # 2 : M12 tombe deux fois plus souvent en panne
     assert "M12 : **" in texts and "pannes × 1,9" in texts
     assert "zéro blessure" in at.warning[-1].value
+    # poste à 0 blessure cité : toujours le moins d'heures (fourchette la plus large), quelle que
+    # soit la version de pandas (kpi.rates_by_group trie les ex-aequo de façon fixe)
+    assert "A01 n'a eu aucune blessure en 3 872 heures" in at.warning[-1].value
 
 
 def _metric_help(at, label):

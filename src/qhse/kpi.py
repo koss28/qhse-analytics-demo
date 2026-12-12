@@ -78,11 +78,17 @@ def rates_by_group(counts: pd.Series, hours: pd.Series, per: float = 1e5,
       A. événements et heures alignés sur les groupes de `hours` (groupe sans événement : 0) ;
       B. taux et fourchette exacte de Poisson de chaque groupe ;
       C. p_vs_rest : test exact du groupe contre TOUS les autres réunis (poisson_rate_test).
-         Avec beaucoup de groupes, penser aux tests multiples (Bonferroni, chapitre 7).
+         Avec beaucoup de groupes, penser aux tests multiples (Bonferroni, chapitre 7) ;
+      D. tri du plus haut taux au plus bas. À taux égal (souvent : plusieurs groupes à 0),
+         la borne haute la plus large d'abord (le groupe le moins connu : le moins d'heures),
+         puis le nom du groupe. Pourquoi : un tri sur le seul taux laisse l'ordre des ex-aequo
+         au hasard de l'algorithme, qui change avec la version de numpy/pandas ; le chapitre 9
+         citait alors un poste différent selon l'ordinateur.
 
     Entrée : événements par groupe, heures par groupe, base (10^5 h), niveau.
     Sortie : DataFrame indexé par groupe : events, hours, rate, low, high, p_vs_rest ;
-             trié du plus haut taux au plus bas.
+             trié comme en D (toujours le même ordre, quelle que soit la version).
+    Exemple : 0 événement en 3 000 h et 0 en 8 000 h -> le groupe à 3 000 h passe devant.
     """
     events = counts.reindex(hours.index, fill_value=0).astype(int)
     total_events, total_hours = int(events.sum()), float(hours.sum())
@@ -93,7 +99,9 @@ def rates_by_group(counts: pd.Series, hours: pd.Series, per: float = 1e5,
         rest = poisson_rate_test(total_events - int(k), total_hours - h, int(k), h)
         rows.append({"group": group, "events": int(k), "hours": h, "rate": ci["rate"],
                      "low": ci["low"], "high": ci["high"], "p_vs_rest": rest["p_value"]})
-    return pd.DataFrame(rows).set_index("group").sort_values("rate", ascending=False)
+    # D. ordre fixe : nom du groupe d'abord, puis tri STABLE (garde cet ordre entre ex-aequo)
+    table = pd.DataFrame(rows).set_index("group").sort_index()
+    return table.sort_values(["rate", "high"], ascending=[False, False], kind="stable")
 
 
 def mtbf_table(failures: pd.Series, hours: pd.Series, level: float = 0.95) -> pd.DataFrame:

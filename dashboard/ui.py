@@ -6,6 +6,8 @@ Ces fonctions donnent à ces blocs le même aspect partout : une page de chapitr
 son contenu propre.
 """
 
+from pathlib import Path
+
 import plotly.graph_objects as go
 import streamlit as st
 from streamlit.errors import StreamlitPageNotFoundError
@@ -13,6 +15,7 @@ from streamlit.errors import StreamlitPageNotFoundError
 from chapters import Chapter, next_available
 
 APP_TITLE = "Guide statistique de l'atelier"
+STYLE_PATH = Path(__file__).resolve().parent / "style.css"   # styles communs (téléphone d'abord)
 REPO_URL = "https://github.com/koss28/qhse-analytics-demo"
 
 # Les 4 blocs d'un chapitre : (icône, titre). L'ordre est le plan de chaque page.
@@ -42,15 +45,35 @@ def fr_p(p: float) -> str:
     return "< 0,001" if p < 0.001 else fr(p, 3)
 
 
-def page_setup(title: str) -> None:
-    """Configure l'onglet du navigateur ; à appeler en PREMIER dans chaque page.
+def page_style(path: Path = STYLE_PATH) -> str:
+    """Les styles communs du guide, prêts à insérer dans la page : « <style>…</style> ».
 
-    Mise en page « centered » : une colonne de lecture au centre de l'écran (~730 px), comme
-    un livre ; texte et graphiques restent centrés même sur un grand écran.
+    Pourquoi un fichier .css à part : les règles (titres plus petits sur téléphone, liens en
+    cartes, chiffres clés, titres centrés sur ordinateur) se lisent et se modifient sans toucher
+    au Python ; voir les explications A à F en tête de dashboard/style.css.
+
+    Entrée : chemin de la feuille de style (par défaut dashboard/style.css).
+    Sortie : texte HTML d'une balise <style>.
+    Exemple : page_style().startswith("<style>") -> True
+    """
+    return f"<style>\n{path.read_text(encoding='utf-8')}\n</style>"
+
+
+def page_setup(title: str) -> None:
+    """Configure l'onglet du navigateur et applique les styles communs ; à appeler en PREMIER.
+
+    Étapes :
+      A. mise en page « centered » : une colonne de lecture au centre de l'écran (~730 px),
+         comme un livre ; texte et graphiques restent centrés même sur un grand écran ;
+      B. styles communs (page_style) : st.html et non st.markdown, car un bloc qui ne contient
+         que <style> n'occupe alors aucune place dans la page.
 
     Exemple : page_setup("1. Moyenne et dispersion")
     """
+    # A. onglet et mise en page
     st.set_page_config(page_title=f"{title} · {APP_TITLE}", page_icon="📐", layout="centered")
+    # B. styles communs
+    st.html(page_style())
 
 
 def chapter_header(chapter: Chapter) -> None:
