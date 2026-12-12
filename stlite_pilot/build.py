@@ -16,9 +16,10 @@ Deux cibles :
      src/qhse/), donc data/app, config/ et reports/ doivent être au même endroit relatif ;
   C. copier le lanceur de la cible dans build/<cible>/app/dashboard/ ;
   D. écrire build/<cible>/files.json : la liste des fichiers que stlite monte dans Pyodide ;
-  E. copier index.html (page d'accueil avec l'écran de chargement), guide.css (titres plus petits,
-     liens en cartes : lecture sur téléphone) et .nojekyll (sans lui,
+  E. copier index.html (page d'accueil avec l'écran de chargement) et .nojekyll (sans lui,
      GitHub Pages ignore les fichiers commençant par « _ », donc les __init__.py).
+Les styles (téléphone) ne sont plus propres au pilote : ui.page_setup les lit dans
+dashboard/style.css, copié avec les autres fichiers du dépôt.
 
 Entrée : --target chapitre08 | guide. Sortie : dossier build/<cible>/, résumé affiché.
 Exemple :
@@ -44,6 +45,7 @@ CHAPTER08_FILES = [
     "dashboard/chapters.py",
     "dashboard/loader.py",
     "dashboard/ui.py",
+    "dashboard/style.css",              # lu par ui.page_setup (styles communs)
     "src/qhse/__init__.py",
     "src/qhse/config.py",
     "src/qhse/data.py",
@@ -72,7 +74,8 @@ def repo_files(folder: str, pattern: str = "*.py") -> list[str]:
 
 
 GUIDE_FILES = [
-    *(f"dashboard/{name}" for name in ["app.py", "chapters.py", "loader.py", "ui.py"]),
+    *(f"dashboard/{name}" for name in ["app.py", "chapters.py", "loader.py", "ui.py",
+                                       "style.css"]),
     *repo_files("dashboard/pages"),
     *repo_files("src/qhse"),            # tout le paquet : plus simple que relever chaque import
     "config/plant.yaml",
@@ -119,10 +122,9 @@ def build(target: str) -> list[str]:
                 "files": {rel: f"{APP_SUBDIR}/{rel}" for rel in mounted}}
     (out_dir / "files.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
-    # E. page d'accueil (titre de l'onglet selon la cible), styles du pilote et .nojekyll
+    # E. page d'accueil (titre de l'onglet selon la cible) et .nojekyll
     html = (PILOT_DIR / "index.html").read_text(encoding="utf-8")
     (out_dir / "index.html").write_text(html.replace("{{TITLE}}", title), encoding="utf-8")
-    shutil.copy2(PILOT_DIR / "guide.css", out_dir / "guide.css")
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
     return mounted
 
