@@ -6,7 +6,9 @@
    A. Titres plus petits : sur un écran de 390 px, un titre de 44 px prend trois lignes.
    B. Liens vers les pages (st.page_link) en « cartes » : on voit tout de suite où toucher.
    C. Moins d'espace vide au-dessus du titre sur téléphone.
-   D. Accueil sur ordinateur : les 4 colonnes « Comment se lit un chapitre » alignées. */
+   D. Accueil sur ordinateur : les 4 colonnes « Comment se lit un chapitre » alignées.
+   E. Chiffres clés (st.metric) plus petits sur téléphone.
+   F. Titres centrés sur ordinateur. */
 
 /* --- A. Titres : téléphone d'abord, un peu plus grands sur ordinateur ------------------------ */
 /* h1 (titre de l'accueil et des chapitres) : 23 px sur téléphone, il tient sur une ligne */
@@ -98,6 +100,23 @@
    (« Application aux données de l'atelier ») prend 3 lignes -> place de 3 lignes pour tous */
 @media (min-width: 640px) and (max-width: 1000px) {
   #root [data-testid="stColumn"] h4 { min-height: calc(3.9em + 0.75rem); }
+}
+
+/* --- E. Chiffres clés (st.metric) : 36 px par défaut, trop gros sur téléphone --------------- */
+@media (max-width: 639px) {
+  #root [data-testid="stMetricValue"],
+  #root [data-testid="stMetricValue"] p { font-size: 1.4rem; line-height: 1.25; }
+}
+
+/* --- F. Ordinateur : titres centrés --------------------------------------------------------
+   Tous les niveaux (titre de page, blocs 1-4, sous-titres). Dans les 4 colonnes de l'accueil,
+   le texte sous le titre est centré lui aussi : sinon titre au centre, texte à gauche. */
+@media (min-width: 640px) {
+  #root [data-testid="stMain"] :is(h1, h2, h3, h4, h5) { text-align: center; }
+  #root [data-testid="stColumn"]:has(h4) [data-testid="stCaptionContainer"] { text-align: center; }
+  /* « Notions : … » juste sous le titre du chapitre : centré avec lui */
+  #root [data-testid="stElementContainer"]:has(h1)
+    + [data-testid="stElementContainer"] [data-testid="stCaptionContainer"] { text-align: center; }
 }
 
 /* --- C. Téléphone : moins de marge en haut de page ------------------------------------------ */
