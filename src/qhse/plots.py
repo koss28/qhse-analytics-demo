@@ -20,6 +20,8 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from qhse.text import fr
+
 # --- A. Palette (palette de référence, mode clair, fond blanc) ---------------------------
 
 # Séries : ordre fixe, jamais recyclé. Les 3 premières restent distinctes pour toutes les
@@ -44,11 +46,6 @@ FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 LINE_WIDTH = 2
 BAR_MAX_PX = 24
 MAX_SERIES = len(SERIES)
-
-
-def _fr(value: float, decimals: int = 1) -> str:
-    """Nombre à la française pour un texte d'infobulle : 2.5 -> '2,5'."""
-    return f"{value:,.{decimals}f}".replace(",", " ").replace(".", ",")
 
 
 # --- B. Mise en page commune ---------------------------------------------------------------
@@ -239,7 +236,7 @@ def tolerance_vs_process(
         fig.add_trace(go.Bar(
             y=[name], x=[end - start], base=[start], orientation="h", width=0.45,
             marker=dict(color=color, cornerradius=4), showlegend=False,
-            hovertemplate=f"{name} : {_fr(start)} à {_fr(end)} {unit}<extra></extra>",
+            hovertemplate=f"{name} : {fr(start)} à {fr(end)} {unit}<extra></extra>",
         ))
     fig.add_trace(go.Scatter(
         y=["Machine : μ ± 3σ"], x=[mean], mode="markers", showlegend=False,
@@ -592,7 +589,7 @@ def ci_ranking(
         fig.add_trace(go.Scatter(
             x=[c], y=[label], mode="markers", showlegend=False,
             marker=dict(size=10, color=color, line=dict(color=SURFACE, width=2)),
-            hovertemplate=f"{label} : {_fr(c, 2)} ({_fr(lo, 2)} à {_fr(hi, 2)})<extra></extra>"))
+            hovertemplate=f"{label} : {fr(c, 2)} ({fr(lo, 2)} à {fr(hi, 2)})<extra></extra>"))
     fig = style_figure(fig, x_title, "", height or max(180, 28 * len(labels) + 60), legend=False)
     fig.update_yaxes(showgrid=False, categoryorder="array", categoryarray=labels[::-1])
     fig.update_xaxes(showgrid=True, gridcolor=GRID)

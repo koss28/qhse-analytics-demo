@@ -35,6 +35,7 @@ from qhse.metrics import (
     weekday_profile,
 )
 from qhse.spc import alert_lead_times, gap_to_reference, xbar_r
+from qhse.text import fr
 
 ALPHA = 0.05
 
@@ -94,10 +95,6 @@ def _result(method: str, result: str, found: bool | None, p_value: float = np.na
     return {"method": method, "result": result, "found": found, "p_value": float(p_value)}
 
 
-def _fr(value: float, decimals: int = 1) -> str:
-    return f"{value:,.{decimals}f}".replace(",", " ").replace(".", ",")
-
-
 def _check_1(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     """Chapitre 4 : la carte X̄ de M07 annonce-t-elle les casses de broche ?"""
     own = m[(m["measured_by_ws"] == "M07") & (m["origin_workstation_id"] == "M07")]
@@ -129,7 +126,7 @@ def _check_2(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = poisson_rate_test(int(failures[others].sum()), float(hours[others].sum()),
                              int(failures[OLD_MACHINE]), float(hours[OLD_MACHINE]))
     return _result("MTBF, test exact de deux fréquences",
-                   f"pannes × {_fr(test['ratio'])} par heure de marche",
+                   f"pannes × {fr(test['ratio'])} par heure de marche",
                    test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
 
 
@@ -143,8 +140,8 @@ def _check_3(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = share_vs_chance(int(per_hour.iloc[-LAST_HOURS:].sum()), int(per_hour.sum()),
                            LAST_HOURS / SHIFT_LENGTH, seed=42)
     return _result("part dans les 2 dernières heures contre le hasard",
-                   f"{_fr(100 * test['share'], 0)} % des événements au lieu de "
-                   f"{_fr(100 * test['expected'], 0)} %",
+                   f"{fr(100 * test['share'], 0)} % des événements au lieu de "
+                   f"{fr(100 * test['expected'], 0)} %",
                    test["p_value"] < ALPHA and test["share"] > test["expected"], test["p_value"])
 
 
@@ -162,7 +159,7 @@ def _check_4(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = two_sample_test(planned, repair, "mann_whitney")
     ratio = repair.mean() / planned.mean() if planned.mean() > 0 else np.inf
     return _result("blessures par intervention, Mann-Whitney",
-                   f"× {_fr(ratio)} autour d'une panne",
+                   f"× {fr(ratio)} autour d'une panne",
                    test["p_value"] < ALPHA and ratio > 1, test["p_value"])
 
 
@@ -181,7 +178,7 @@ def _check_5(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = two_proportion_test(int(others["defects"]), int(others["produced"]),
                                int(start["defects"]), int(start["produced"]))
     return _result("comparaison de deux proportions (4 premières semaines)",
-                   f"rebut × {_fr(test['ratio'])} au début",
+                   f"rebut × {fr(test['ratio'])} au début",
                    test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
 
 
@@ -203,7 +200,7 @@ def _check_7(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = two_proportion_test(int(before["defects"].sum()), int(before["produced"].sum()),
                                int(after["defects"].sum()), int(after["produced"].sum()))
     return _result("carte p et comparaison de deux proportions",
-                   f"bavures × {_fr(test['ratio'])} après le changement",
+                   f"bavures × {fr(test['ratio'])} après le changement",
                    test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
 
 
@@ -221,8 +218,8 @@ def _check_8(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     ci = bias[pointed]
     expected = cfg["scenarios"]["controller_bias"]["employee_id"]
     return _result("écart à l'autocontrôle, à machine, jour et équipe égaux (ANOVA)",
-                   f"{pointed} : {_fr(ci['mean'])} µm (de {_fr(ci['low'], 2)} à "
-                   f"{_fr(ci['high'], 2)})",
+                   f"{pointed} : {fr(ci['mean'])} µm (de {fr(ci['low'], 2)} à "
+                   f"{fr(ci['high'], 2)})",
                    pointed == expected and (ci["low"] > 0 or ci["high"] < 0))
 
 
@@ -252,8 +249,8 @@ def _check_10(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     per_shift = per_shift[per_shift["produced"] > 0]
     fit = linear_regression(since.loc[per_shift.index].astype(float), per_shift["pct"])
     return _result("régression : rebut ~ équipes depuis le changement d'outil",
-                   f"{_fr(fit['slope'], 3)} point de rebut en plus par équipe "
-                   f"(R² {_fr(100 * fit['r2'], 0)} %)",
+                   f"{fr(fit['slope'], 3)} point de rebut en plus par équipe "
+                   f"(R² {fr(100 * fit['r2'], 0)} %)",
                    fit["p_value"] < ALPHA and fit["slope"] > 0, fit["p_value"])
 
 
@@ -265,7 +262,7 @@ def _check_11(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = two_sample_test(during[locked], during[~locked], "mann_whitney")
     ratio = during[~locked].mean() / during[locked].mean() if during[locked].mean() else np.inf
     return _result("événements par intervention, Mann-Whitney",
-                   f"× {_fr(ratio)} sans consignation",
+                   f"× {fr(ratio)} sans consignation",
                    test["p_value"] < ALPHA and ratio > 1, test["p_value"])
 
 
@@ -279,7 +276,7 @@ def _check_12(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
     test = two_proportion_test(int(late.loc["avec", "late"]), int(late.loc["avec", "defects"]),
                                int(late.loc["sans", "late"]), int(late.loc["sans", "defects"]))
     return _result("comparaison de deux proportions (défauts trouvés tard)",
-                   f"{_fr(100 * test['p_b'])} % trouvés tard contre {_fr(100 * test['p_a'])} %",
+                   f"{fr(100 * test['p_b'])} % trouvés tard contre {fr(100 * test['p_a'])} %",
                    test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
 
 

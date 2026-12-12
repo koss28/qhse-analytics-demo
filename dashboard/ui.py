@@ -13,6 +13,7 @@ import streamlit as st
 from streamlit.errors import StreamlitPageNotFoundError
 
 from chapters import Chapter, next_available
+from qhse.text import fr, fr_p  # noqa: F401  (les pages les importent depuis ui)
 
 APP_TITLE = "Guide statistique de l'atelier"
 STYLE_PATH = Path(__file__).resolve().parent / "style.css"   # styles communs (téléphone d'abord)
@@ -25,24 +26,6 @@ BLOCKS = [
     ("📐", "Formule"),
     ("📊", "Application aux données de l'atelier"),
 ]
-
-
-def fr(value: float, decimals: int = 1, sign: bool = False, unit: str = "") -> str:
-    """Nombre écrit à la française : virgule décimale, espace des milliers, unité éventuelle.
-
-    Ne formater que le NOMBRE (jamais une phrase entière : ses points deviendraient des virgules).
-    Exemples : fr(1234.5) -> '1 234,5' ; fr(0.15, 0, sign=True, unit=" %") -> '+0 %'
-    """
-    text = f"{value:{'+' if sign else ''},.{decimals}f}"
-    return text.replace(",", " ").replace(".", ",") + unit
-
-
-def fr_p(p: float) -> str:
-    """p-value écrite à la française, sans faux zéro : 0.0004 -> '< 0,001' ; 0.0123 -> '0,012'.
-
-    Pourquoi : « p = 0,000 » laisse croire à une certitude ; une p-value n'est jamais nulle.
-    """
-    return "< 0,001" if p < 0.001 else fr(p, 3)
 
 
 def page_style(path: Path = STYLE_PATH) -> str:

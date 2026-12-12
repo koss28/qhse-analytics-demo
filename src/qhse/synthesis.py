@@ -18,6 +18,7 @@ from qhse.costs import attributable_cost, defect_costs, downtime_costs, post_cos
 from qhse.data import read_app_tables
 from qhse.metrics import linear_regression, scrap_by_group, shifts_since_tool_change
 from qhse.spc import gap_to_reference, measurement_decisions
+from qhse.text import fr, k_euros
 from qhse.verification import guide_findings
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -26,15 +27,6 @@ OLD_MACHINE = "M12"                     # chapitres 2, 5, 9
 UNMEASURED = ["M09", "M10"]             # chapitre 8
 WEAR_EXCLUDED = ["M07", "M12"]          # chapitre 10
 BIASED_CONTROLLER, INSPECTION_POST = "E031", "C01"   # chapitre 11
-
-
-def _k(euros: float) -> str:
-    """Euros en milliers, à la française : 29381 -> '29,4 k€'."""
-    return f"{euros / 1000:,.1f}".replace(",", " ").replace(".", ",") + " k€"
-
-
-def _fr(value: float, decimals: int = 1) -> str:
-    return f"{value:,.{decimals}f}".replace(",", " ").replace(".", ",")
 
 
 def _wear_cost(t: dict, defects: pd.DataFrame) -> tuple[float, float, float]:
@@ -111,13 +103,13 @@ def direction_summary(tables: dict[str, pd.DataFrame], cfg: dict) -> dict:
         {"title": f"{OLD_MACHINE}, la machine la plus chère",
          "text": f"Machine ancienne qui tombe plus souvent en panne que les autres "
                  f"({found.loc[2, 'result']}) ; rebut et arrêts : "
-                 f"{_k(old['total_eur'] * per_year)} par an, "
-                 f"{_fr(100 * old['total_eur'] / total, 0)} % de toute la non-qualité.",
+                 f"{k_euros(old['total_eur'] * per_year)} par an, "
+                 f"{fr(100 * old['total_eur'] / total, 0)} % de toute la non-qualité.",
          "euros": old["total_eur"] * per_year},
         {"title": "L'usure d'outil, un quart du rebut des machines",
-         "text": f"+ {_fr(wear_pct, 0)} % de rebut à chaque équipe depuis le changement "
+         "text": f"+ {fr(wear_pct, 0)} % de rebut à chaque équipe depuis le changement "
                  f"d'outil, au même rythme sur toutes les machines : "
-                 f"{_fr(100 * worn / tooled_scrap, 0)} % de leur rebut.",
+                 f"{fr(100 * worn / tooled_scrap, 0)} % de leur rebut.",
          "euros": worn * per_year},
         {"title": "Des défauts trouvés trop tard",
          "text": f"Sur {' et '.join(UNMEASURED)}, sans autocontrôle des cotes, "
@@ -125,9 +117,9 @@ def direction_summary(tables: dict[str, pd.DataFrame], cfg: dict) -> dict:
                  "après le poste coûte 3 à 10 fois la pièce : surcoût annuel ci-dessus.",
          "euros": overcost * per_year},
         {"title": f"Un contrôleur mesure trop haut ({BIASED_CONTROLLER})",
-         "text": f"{_fr(bias, 1)} µm de trop sur des tolérances de "
-                 f"± {_fr(half_tol.min(), 0)} à ± {_fr(half_tol.max(), 0)} µm : si ses "
-                 f"mesures servaient au tri, {_fr(refused, 1)} % des pièces "
+         "text": f"{fr(bias, 1)} µm de trop sur des tolérances de "
+                 f"± {fr(half_tol.min(), 0)} à ± {fr(half_tol.max(), 0)} µm : si ses "
+                 f"mesures servaient au tri, {fr(refused, 1)} % des pièces "
                  "seraient refusées, presque toutes bonnes.",
          "euros": None},
         {"title": "Sécurité : trois moments à risque",
@@ -141,7 +133,7 @@ def direction_summary(tables: dict[str, pd.DataFrame], cfg: dict) -> dict:
     ]
     actions = [
         f"{OLD_MACHINE} : chiffrer rénovation ou remplacement face à "
-        f"{_k(old['total_eur'] * per_year)} par an ; d'ici là, préventif renforcé.",
+        f"{k_euros(old['total_eur'] * per_year)} par an ; d'ici là, préventif renforcé.",
         "Fixer une règle de changement d'outil (en nombre d'équipes), commune aux machines ; "
         "l'essayer sur deux machines en comparant coût des outils et rebut évité.",
         f"Équiper {' et '.join(UNMEASURED)} de l'autocontrôle des cotes, comme les autres "
@@ -165,10 +157,10 @@ def direction_summary(tables: dict[str, pd.DataFrame], cfg: dict) -> dict:
     return {
         "title": "Atelier MicroMéca Demo — synthèse QHSE pour la direction",
         "period": f"Données {period} (fictives) · Guide statistique de l'atelier",
-        "headline": f"La non-qualité coûte {_k(total * per_year)} par an "
-                    f"({_k(total / (12 * years))} par mois) : "
-                    f"{_fr(downtime_share, 0)} % d'arrêts machine, "
-                    f"{_fr(100 - downtime_share, 0)} % de rebut.",
+        "headline": f"La non-qualité coûte {k_euros(total * per_year)} par an "
+                    f"({k_euros(total / (12 * years))} par mois) : "
+                    f"{fr(downtime_share, 0)} % d'arrêts machine, "
+                    f"{fr(100 - downtime_share, 0)} % de rebut.",
         "findings": findings, "actions": actions, "limits": limits,
         "numbers": {"total_per_year": total * per_year, "downtime_share": downtime_share,
                     "old_machine_per_year": float(old["total_eur"]) * per_year,
@@ -237,7 +229,7 @@ def render_pdf(summary: dict, path: Path | str = PDF_PATH) -> Path:
     # B. Constats
     put("Cinq constats", 11, "bold", PRIMARY, step=0.024)
     for i, finding in enumerate(summary["findings"], 1):
-        euros = f"  —  {_k(finding['euros'])} par an" if finding["euros"] is not None else ""
+        euros = f"  —  {k_euros(finding['euros'])} par an" if finding["euros"] is not None else ""
         put(f"{i}. {finding['title']}{euros}", 10, "bold", step=LINE * 1.05)
         for line in _wrap(finding["text"]):
             put(line, x=MARGIN + 0.025)
