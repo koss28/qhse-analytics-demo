@@ -8,18 +8,14 @@
    C. Moins d'espace vide au-dessus du titre sur téléphone. */
 
 /* --- A. Titres : téléphone d'abord, un peu plus grands sur ordinateur ------------------------ */
-#root [data-testid="stMain"] h1 { font-size: 1.75rem; line-height: 1.2; }
+/* h1 (titre de l'accueil et des chapitres) : 23 px sur téléphone, il tient sur une ligne */
+#root [data-testid="stMain"] h1 { font-size: 1.45rem; line-height: 1.2; }
 #root [data-testid="stMain"] h2 { font-size: 1.35rem; line-height: 1.25; }
 #root [data-testid="stMain"] h3 { font-size: 1.2rem; line-height: 1.3; }
 #root [data-testid="stMain"] h4 { font-size: 1.05rem; line-height: 1.3; }
 
-/* Titre de l'accueil (« 📐 Guide statistique de l'atelier ») : encore un peu plus petit : sur téléphone,
-   il tient sur une ligne. Repéré par son id, que Streamlit tire du texte du titre */
-#root [data-testid="stMain"] h1#guide-statistique-de-l-atelier { font-size: 1.45rem; }
-
 @media (min-width: 640px) {
-  #root [data-testid="stMain"] h1 { font-size: 2.1rem; }
-  #root [data-testid="stMain"] h1#guide-statistique-de-l-atelier { font-size: 1.8rem; }
+  #root [data-testid="stMain"] h1 { font-size: 1.8rem; }
   #root [data-testid="stMain"] h2 { font-size: 1.6rem; }
   #root [data-testid="stMain"] h3 { font-size: 1.4rem; }
   #root [data-testid="stMain"] h4 { font-size: 1.15rem; }
