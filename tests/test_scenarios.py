@@ -19,6 +19,7 @@ from qhse.generate.scenarios import (
     learning_factor,
     m07_breakdowns,
     m07_drift,
+    m12_mtbf_factor,
     m12_scrap_factors,
     month_end_days,
     month_end_factors,
@@ -92,6 +93,12 @@ def test_m12_scrap_factors(cfg, reports):
 
 
 # --- Scénario 10 : usure d'outil ----------------------------------------------
+
+
+def test_m12_mtbf_factor(cfg):
+    sc = cfg["scenarios"]["m12_old_machine"]
+    assert m12_mtbf_factor(cfg) == {"M12": sc["mtbf_factor"]}
+    assert 0 < sc["mtbf_factor"] < 1          # pannes plus fréquentes, pas moins
 
 
 def test_tool_wear_factors(cfg, reports):

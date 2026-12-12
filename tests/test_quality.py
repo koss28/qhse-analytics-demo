@@ -10,10 +10,18 @@ from qhse.config import load_plant_config
 from qhse.generate.quality import (
     DEFECT_COUNT_COLUMNS,
     MEASUREMENT_COLUMNS,
+    PLAN_COLUMNS,
     _with_workstation_info,
     build_defect_counts,
     build_measurements,
+    client_returns,
+    controller_defects,
+    controller_measurement_plan,
     defect_rates,
+    expected_defects,
+    measure,
+    operator_defects,
+    operator_measurement_plan,
     process_params,
 )
 from qhse.generate.shift_reports import build_shift_reports
@@ -278,3 +286,88 @@ def test_measurements_capability_close_to_target(cfg, measures, reports):
 
 def test_measurements_reproducible(cfg, reports, measures):
     pd.testing.assert_frame_equal(measures, build_measurements(cfg, reports, seed=42))
+
+
+# --- Fonctions élémentaires, une par une -------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def enriched(cfg, reports):
+    """Rapports avec ws_type / zone_id, et taux de défaut des rapports de production."""
+    all_reports = _with_workstation_info(reports, cfg)
+    production = all_reports[all_reports["ws_type"] != "controle"]
+    return all_reports, production, defect_rates(production, cfg["quality"])
+
+
+def test_operator_defects_only_positive_counts_on_own_post(cfg, enriched):
+    _, production, rates = enriched
+    df = operator_defects(production, rates, cfg["quality"], np.random.default_rng(42))
+    assert list(df.columns) == DEFECT_COUNT_COLUMNS
+    assert (df["qty"] > 0).all()
+    ws = production.set_index("report_id")["workstation_id"]
+    assert (df["origin_workstation_id"] == df["report_id"].map(ws)).all()
+    assert set(df["detection_stage"]) <= {"au_poste", "ebavurage"}
+
+
+def test_expected_defects_weight_is_qty_times_rate(enriched):
+    _, production, rates = enriched
+    df = expected_defects(production, rates)
+    assert (df["weight"] > 0).all()
+    assert df["weight"].sum() == pytest.approx(rates.mul(production["qty_produced"], axis=0)
+                                               .to_numpy().sum())
+
+
+def test_expected_defects_escape_factor_multiplies_one_post(enriched):
+    _, production, rates = enriched
+    base = expected_defects(production, rates).groupby("workstation_id")["weight"].sum()
+    boosted = expected_defects(production, rates, {"M09": 3.0})
+    boosted = boosted.groupby("workstation_id")["weight"].sum()
+    assert boosted["M09"] == pytest.approx(3 * base["M09"])
+    assert boosted["M01"] == pytest.approx(base["M01"])
+
+
+def test_controller_defects_stage_and_reporter(cfg, enriched):
+    all_reports, production, rates = enriched
+    expected = expected_defects(production, rates)
+    df = controller_defects(all_reports, expected, cfg["quality"], np.random.default_rng(42))
+    assert list(df.columns) == DEFECT_COUNT_COLUMNS
+    assert set(df["detection_stage"]) == {"controle_final"}
+    reporter = all_reports.set_index("report_id")["workstation_id"]
+    assert set(df["report_id"].map(reporter)) <= set(cfg["quality"]["controlled_zones"])
+
+
+def test_client_returns_one_origin_per_return(cfg, enriched):
+    all_reports, production, rates = enriched
+    expected = expected_defects(production, rates)
+    quality = {**cfg["quality"], "client_return_prob": 1.0}
+    df = client_returns(all_reports, expected, quality, np.random.default_rng(42))
+    assert set(df["detection_stage"]) == {"client"}
+    assert (df["qty"] >= 1).all()
+    assert not df["report_id"].duplicated().any()   # un retour = un lot, un poste, un code
+
+
+def test_operator_measurement_plan_n_per_equipped_report(cfg, reports):
+    q = cfg["quality"]
+    plan = operator_measurement_plan(reports, q)
+    assert list(plan.columns) == PLAN_COLUMNS
+    equipped = reports["workstation_id"].isin(list(q["capability"])).sum()
+    assert len(plan) == equipped * q["measurements_per_shift"]
+    assert plan.groupby("report_id").size().eq(q["measurements_per_shift"]).all()
+
+
+def test_controller_measurement_plan_same_day_and_shift(cfg, reports):
+    q = cfg["quality"]
+    plan = controller_measurement_plan(reports, q, np.random.default_rng(42))
+    assert set(plan["origin_workstation_id"]) <= set(q["capability"])
+    worked = set(zip(reports["workstation_id"], reports["date"], reports["shift"]))
+    assert all(k in worked for k in zip(plan["origin_workstation_id"], plan["date"],
+                                        plan["shift"]))
+
+
+def test_measure_bias_moves_the_reading_not_the_piece(cfg, reports):
+    plan = operator_measurement_plan(reports.head(20), cfg["quality"])
+    plain = measure(plan, cfg, np.random.default_rng(1))
+    biased = measure(plan, cfg, np.random.default_rng(1), bias_mm=np.full(len(plan), 0.003))
+    assert list(plain.columns) == MEASUREMENT_COLUMNS
+    assert (biased["d1"] - plain["d1"]).round(4).eq(0.003).all()
+    assert (biased["measured_at"] == plain["measured_at"]).all()

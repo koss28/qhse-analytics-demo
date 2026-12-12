@@ -18,6 +18,8 @@ from qhse.generate.safety import (
     build_safety_events,
     describe_incidents,
     link_maintenance,
+    operator_exposure_events,
+    technician_exposure_events,
 )
 from qhse.generate.shift_reports import build_shift_reports
 
@@ -207,3 +209,29 @@ def test_kind_pools_reproducible_across_python_runs():
                              text=True, check=True)
         outputs.add(run.stdout)
     assert len(outputs) == 1
+
+
+# --- Expositions, une fonction à la fois -------------------------------------------------------
+
+
+def test_operator_exposure_events_inside_the_reporter_shift(cfg, reports):
+    df = operator_exposure_events(cfg, reports, np.random.default_rng(42))
+    assert set(df["source"]) == {"poste"}
+    assert len(df) > 0
+    worked = set(zip(reports["employee_id"], reports["workstation_id"], reports["shift"]))
+    assert all(k in worked for k in zip(df["person_id"], df["workstation_id"], df["shift"]))
+
+
+def test_operator_exposure_events_zero_rate_gives_nothing(cfg, reports):
+    quiet = cfg_with_safety(cfg, base_rate_per_shift=0.0)
+    assert operator_exposure_events(quiet, reports, np.random.default_rng(42)).empty
+
+
+def test_technician_exposure_events_during_the_intervention(cfg, maintenance):
+    always = cfg_with_safety(cfg, technician_rate_per_intervention=1.0)
+    df = technician_exposure_events(always, maintenance, np.random.default_rng(42))
+    done = maintenance[maintenance["status"] == "termine"]
+    assert len(df) == len(done)                     # probabilité 1 : une par intervention
+    assert set(df["source"]) == {"maintenance"}
+    assert (df["occurred_at"].to_numpy() >= done["start_at"].dt.floor("min").to_numpy()).all()
+    assert (df["occurred_at"].to_numpy() <= done["end_at"].to_numpy()).all()

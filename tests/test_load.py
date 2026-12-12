@@ -8,7 +8,14 @@ import pandas as pd
 import pytest
 
 from qhse.generate.pipeline import write_all
-from qhse.load import LOAD_ORDER, load_tables, main, prepare_for_sqlite, read_csv_dir
+from qhse.load import (
+    LOAD_ORDER,
+    create_database,
+    load_tables,
+    main,
+    prepare_for_sqlite,
+    read_csv_dir,
+)
 
 
 @pytest.fixture(scope="module")
@@ -116,3 +123,16 @@ def test_csv_round_trip(tables, tmp_path, capsys):
     same = query(tmp_path / "from_csv.db", "SELECT start_at FROM maintenance_events "
                                            "ORDER BY event_id LIMIT 1")[0][0]
     assert same == str(tables["maintenance_events"]["start_at"].iloc[0])
+
+
+def test_create_database_replaces_old_file(tmp_path):
+    path = tmp_path / "sub" / "x.db"
+    path.parent.mkdir()
+    path.write_text("pas une base")                  # ancien fichier : doit disparaître
+    con = create_database(path)
+    try:
+        names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert set(LOAD_ORDER) <= names
+        assert con.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    finally:
+        con.close()

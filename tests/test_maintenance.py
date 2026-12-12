@@ -7,6 +7,7 @@ import pytest
 from qhse.config import load_plant_config
 from qhse.generate.maintenance import (
     MAINTENANCE_COLUMNS,
+    add_maintenance_events,
     apply_maintenance_downtime,
     build_maintenance_events,
     failure_positions,
@@ -169,3 +170,14 @@ def test_downtime_single_event(cfg, reports):
 def test_no_stop_no_change(cfg, reports, events):
     out = apply_maintenance_downtime(cfg, reports, events.assign(machine_stopped=False))
     pd.testing.assert_frame_equal(out, reports)
+
+
+def test_add_maintenance_events_renumbers_in_time_order(events):
+    extra = events.head(1).drop(columns="event_id").copy()
+    extra["start_at"] = events["start_at"].min() - pd.Timedelta(days=1)
+    extra["end_at"] = extra["start_at"] + pd.Timedelta(hours=2)
+    out = add_maintenance_events(events, extra)
+    assert list(out.columns) == MAINTENANCE_COLUMNS
+    assert len(out) == len(events) + 1
+    assert out["event_id"].tolist() == list(range(1, len(out) + 1))
+    assert out.loc[0, "start_at"] == extra["start_at"].iloc[0]   # la plus ancienne en n° 1
