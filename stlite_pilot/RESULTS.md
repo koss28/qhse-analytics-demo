@@ -1,30 +1,66 @@
-# Пилот stlite: глава 08 «Proportions et χ²» в браузере
+# Пилот stlite: «Guide statistique de l'atelier» в браузере
 
 Разовый эксперимент вне плана (ветка `exp/stlite-pilot`). Код глав, `src/`, `data/` не менялись:
-`build.py` только **копирует** их в `stlite_pilot/build/`.
+`build.py` только **копирует** их в `stlite_pilot/build/<цель>/`.
+Две цели: `chapitre08` (одна глава, первый пилот) и `guide` (главная + все 14 страниц).
 
 ## Как запустить
 
 ```powershell
 .venv\Scripts\Activate.ps1
-python stlite_pilot/build.py                                   # копирует главу 08 + qhse + data/app
-python -m http.server 8000 --directory stlite_pilot/build      # затем http://localhost:8000
+python stlite_pilot/build.py --target guide                          # или --target chapitre08
+python -m http.server 8000 --directory stlite_pilot/build/guide      # затем http://localhost:8000
 ```
 
 Что лежит в `stlite_pilot/`:
 
 | Файл | Роль |
 |---|---|
-| `build.py` | копирует в `build/app/` 30 файлов с теми же путями, что в репозитории (глава 08, `chapters.py`, `loader.py`, `ui.py`, 12 модулей `qhse`, `config/plant.yaml`, все 11 parquet), пишет `build/files.json` |
-| `pilot_app.py` | точка входа: добавляет `src/` в `sys.path` (в Pyodide нет `pip install -e .`), регистрирует только главу 08 через `st.navigation`, печатает версии пакетов («Diagnostic stlite» в боковой панели и в консоли F12) |
-| `index.html` | заставка «Chargement… jusqu'à 15 secondes» + `mount()` из @stlite/browser |
+| `build.py` | копирует файлы с теми же путями, что в репозитории, пишет `files.json`, `.nojekyll`. `chapitre08`: 30 файлов, 1,2 МБ; `guide`: 58 файлов, 1,6 МБ (весь `dashboard/`, весь `qhse`, `plant.yaml`, PDF синтеза, 11 parquet) |
+| `pilot_app.py` | точка входа главы 08: добавляет `src/` в `sys.path` (в Pyodide нет `pip install -e .`), регистрирует только главу 08 через `st.navigation`, печатает версии пакетов («Diagnostic stlite») |
+| `pilot_guide.py` | точка входа всего гида: то же, но регистрирует `app.py` + все `pages/*.py` по порядку имён |
+| `index.html` | заставка «Chargement… jusqu'à 15 secondes» + `mount()` из @stlite/browser (общая для обеих целей) |
 
 ## Публикация (вариант A, 12.12.2026)
 
-Отдельный публичный репозиторий https://github.com/koss28/stlite-pilot (только содержимое `build/`
+Отдельный публичный репозиторий https://github.com/koss28/stlite-pilot (только содержимое сборки
 + `.nojekyll` + README), GitHub Pages из ветки `main`, адрес: https://koss28.github.io/stlite-pilot/.
-`.nojekyll` обязателен: иначе Pages выбрасывает файлы на `_` (`__init__.py`) и `import qhse` падает.
-Обновить: `python stlite_pilot/build.py`, скопировать `build/` в клон stlite-pilot, коммит, push.
+Сейчас там опубликована глава 08 (сборка до разделения на цели).
+`.nojekyll` обязателен: иначе Pages выбрасывает файлы на `_` (`__init__.py`) и `import qhse` падает
+(`build.py` теперь кладёт его сам).
+Обновить: `python stlite_pilot/build.py --target …`, скопировать `build/<цель>/` в клон stlite-pilot,
+коммит, push.
+
+## Весь гид (12.12.2026, локально, headless Chrome)
+
+Скрипт открывает главную, затем по очереди каждую страницу через меню; «время» = до последнего
+изменения страницы (все расчёты закончены). Сверка — текст каждой страницы целиком против
+Streamlit-версии (`streamlit run dashboard/app.py`).
+
+| Страница | stlite, с | Streamlit, с | Ошибки | Текст = Streamlit |
+|---|---|---|---|---|
+| Главная, чистый кэш (58 МБ, 139 запросов) | 31 | 5 | 0 | ✅ |
+| Главная, повторный заход | 21 | — | 0 | ✅ |
+| 1 Moyenne et dispersion | 6,7 | 8,9* | 0 | ✅ |
+| 2 Capabilité | 2,0 | 2,1 | 0 | ✅ |
+| 3 Échantillonnage TCL | 1,5 | 1,1 | 0 | ✅ |
+| 4 Cartes de contrôle | **10,1** | 2,5 | 0 | ✅ |
+| 5 Corrélation | 4,2 | 1,8 | 0 | ✅ |
+| 6 Student IC | 1,5 | 0,9 | 0 | ✅ |
+| 7 Tests et p-value | 2,2 | 1,9 | 0 | ✅ |
+| 8 Proportions χ² | 2,2 | 2,0 | 0 | ✅ |
+| 9 Loi de Poisson | 2,3 | 2,0 | 0 | ❌ другой пост в «Erreur fréquente» (см. проблему 9) |
+| 10 Régression | 2,8 | 2,3 | 0 | ✅ |
+| 11 MSA | 1,7 | 1,4 | 0 | ✅ |
+| 12 Coût | 2,0 | 1,9 | 0 | ✅ |
+| 13 Vérification | 1,7 | 1,9 | 0 | ✅ |
+| 14 Synthèse direction | 2,4 | 2,0 | 0 | ✅ |
+
+\* у сервера первый заход на главу 1 включает чтение parquet. Базовые 1,5–2,5 с на страницу в
+обеих версиях — это отрисовка страницы и графиков Plotly в headless Chrome. Заметные отличия stlite:
+глава 4 (+7,6 с: склейка `measurements` с деталями в браузере) и глава 5 (+2,4 с).
+**Вывод:** весь гид грузится не дольше одной главы (тот же «двигатель» 58 МБ, +0,4 МБ кода),
+переход между главами — 1,5–10 с при первом открытии главы в вкладке.
 
 ## Зафиксированные версии
 
@@ -66,6 +102,9 @@ python -m http.server 8000 --directory stlite_pilot/build      # затем http
 | 5 | Повторный заход | телефон / | | | | |
 | 6 | Ползунок, удобство на экране | телефон / | | — | | |
 | 7 | GitHub Pages, первый заход | ПК / | | | | |
+| 8 | Весь гид: главная, чистый кэш | ПК / | | | | |
+| 9 | Весь гид: переход на главу 4 (самая медленная) | ПК / | | — | | |
+| 10 | Весь гид: главная + глава 4 | телефон / | | | | |
 
 Что сверять со Streamlit-версией (блок 4): 8 / 105 недель вне границ; 0,16 % → 0,62 %; M09 и
 M10 — 8,2 % против 3,2 %; E041 — 2,5 % против 0,9 %; износ: χ² = 2 483, 0,62 % → 1,22 %.
@@ -95,3 +134,16 @@ M10 — 8,2 % против 3,2 %; E041 — 2,5 % против 0,9 %; износ:
    разовый сбой сети или CDN. Теперь при такой ошибке заставка исчезает и показывает
    сообщение stlite (раньше заставка его закрывала).
 8. Тексты, которые выводит сам stlite («Loading Pyodide», «Error during booting up»), — на английском.
+9. **Глава 9: результат зависит от версии библиотек (найдено при сверке, это НЕ ошибка stlite).**
+   В «Erreur fréquente» Streamlit-версия называет пост A01 (0 травм, 3 872 ч), stlite — M10
+   (0 травм, 7 704 ч). Причина: `qhse.kpi.rates_by_group` сортирует `sort_values("rate",
+   ascending=False)` — сортировка по умолчанию нестабильна, и порядок постов с одинаковой частотой
+   (0) зависит от версии numpy/pandas (2.5.5/3.1.1 на сервере, 2.4.3/3.0.2 в браузере); глава берёт
+   `zero_posts[0]`. Так же может «сменить» пост и обновление библиотек на Streamlit Cloud.
+   Предложение для S45 (код не менял): `sort_values(["rate", "hours"], ascending=[False, False],
+   kind="stable")` или явный выбор в главе (например, пост с наибольшим числом часов) + тест.
+10. **Меню страниц свёрнуто.** В stlite (Streamlit 1.65 + `st.navigation`) меню показывает 10
+    страниц и кнопку «View 5 more»; в Streamlit-версии видны все 15. Можно настроить, если пойдём
+    дальше (`client.showSidebarNavigation`/свой список ссылок), код глав не затрагивается.
+11. Глава 4 открывается в браузере ~10 с при первом заходе в вкладке (на сервере ~2,5 с):
+    `measurements_with_parts` на 586 КБ parquet. Кэш живёт только в вкладке.
