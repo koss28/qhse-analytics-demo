@@ -19,6 +19,13 @@ python -m http.server 8000 --directory stlite_pilot/build      # затем http
 | `pilot_app.py` | точка входа: добавляет `src/` в `sys.path` (в Pyodide нет `pip install -e .`), регистрирует только главу 08 через `st.navigation`, печатает версии пакетов («Diagnostic stlite» в боковой панели и в консоли F12) |
 | `index.html` | заставка «Chargement… jusqu'à 15 secondes» + `mount()` из @stlite/browser |
 
+## Публикация (вариант A, 12.12.2026)
+
+Отдельный публичный репозиторий https://github.com/koss28/stlite-pilot (только содержимое `build/`
++ `.nojekyll` + README), GitHub Pages из ветки `main`, адрес: https://koss28.github.io/stlite-pilot/.
+`.nojekyll` обязателен: иначе Pages выбрасывает файлы на `_` (`__init__.py`) и `import qhse` падает.
+Обновить: `python stlite_pilot/build.py`, скопировать `build/` в клон stlite-pilot, коммит, push.
+
 ## Зафиксированные версии
 
 | Что | Версия | Откуда |
