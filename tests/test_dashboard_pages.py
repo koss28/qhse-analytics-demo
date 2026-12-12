@@ -475,6 +475,9 @@ def test_chapter9_application_workshop_kpis():
     # 2 : M12 tombe deux fois plus souvent en panne
     assert "M12 : **" in texts and "pannes × 1,9" in texts
     assert "zéro blessure" in at.warning[-1].value
+    # poste à 0 blessure cité : toujours le moins d'heures (fourchette la plus large), quelle que
+    # soit la version de pandas (kpi.rates_by_group trie les ex-aequo de façon fixe)
+    assert "A01 n'a eu aucune blessure en 3 872 heures" in at.warning[-1].value
 
 
 def _metric_help(at, label):
