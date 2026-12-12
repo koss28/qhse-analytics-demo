@@ -15,7 +15,6 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
-from qhse.generate.scenarios import shifts_since_tool_change
 from qhse.metrics import (
     chi2_test,
     late_detection_share,
@@ -23,6 +22,7 @@ from qhse.metrics import (
     proportion_ci,
     scrap_by_group,
     seniority_period,
+    shifts_since_tool_change,
     two_proportion_test,
     week_start,
 )

@@ -16,7 +16,8 @@ import pandas as pd
 from scipy import stats
 
 from qhse.generate.maintenance import workstation_slots
-from qhse.generate.scenarios import month_end_days, shifts_since_tool_change
+from qhse.generate.scenarios import month_end_days
+from qhse.metrics import shifts_since_tool_change
 
 ALPHA = 0.05
 

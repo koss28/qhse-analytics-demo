@@ -878,6 +878,47 @@ def seniority_period(dates: pd.Series, hire_date: str | pd.Timestamp,
 
 
 
+def shifts_since_tool_change(
+    shift_reports: pd.DataFrame,
+    interventions: pd.DataFrame,
+    workstation_ids: list[str],
+) -> pd.Series:
+    """Nombre d'équipes travaillées depuis le dernier changement d'outil, par rapport.
+
+    Utilisée par le générateur (scénario 10) ET par le guide (chapitres 8, 10, vérification) :
+    elle est ici, dans metrics, pour que les pages n'importent pas le générateur.
+
+    Règles :
+        - Poste par poste, dans l'ordre chronologique (report_id).
+        - Rapport avec changement_outil -> 0 (outil neuf pendant l'équipe), puis 1, 2, 3…
+        - Avant le premier changement connu : on compte depuis le début des données.
+
+    Entrée :
+        shift_reports ; interventions : table operator_interventions ;
+        workstation_ids : postes concernés (ceux qui ont des outils).
+
+    Sortie :
+        Series indexée par report_id (seulement les rapports des postes demandés).
+
+    Exemple :
+        équipes 1 2 3 4 5 avec changement en 3 -> 0 1 0 1 2
+        (avant le 1er changement : 0, 1… depuis le début).
+    """
+    changed = set(interventions.loc[interventions["kind"] == "changement_outil", "report_id"])
+    reports = shift_reports[shift_reports["workstation_id"].isin(workstation_ids)]
+    reports = reports.sort_values("report_id")
+    counts = {}
+    for _, group in reports.groupby("workstation_id"):
+        since = 0
+        for i, report_id in enumerate(group["report_id"]):
+            if report_id in changed:
+                since = 0
+            elif i > 0:
+                since += 1
+            counts[report_id] = since
+    return pd.Series(counts, name="shifts_since_tool_change", dtype=int)
+
+
 # --- Événements rares : loi de Poisson (chapitre 9) -------------------------------------------
 
 

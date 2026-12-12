@@ -45,6 +45,7 @@ from qhse.metrics import (
     scrap_rate_pct,
     seniority_period,
     share_vs_chance,
+    shifts_since_tool_change,
     skewness,
     summary_stats,
     t_vs_normal_density,
@@ -682,3 +683,21 @@ def test_anova_two_groups_is_t_test_and_bad_input():
         anova_oneway({"seul": [1, 2, 3]})
     with pytest.raises(ValueError):
         anova_oneway({"a": [1], "b": [1, 2]})
+
+
+# --- Usure d'outil : équipes depuis le changement (chapitres 8, 10) ---
+
+
+def test_shifts_since_tool_change_example():
+    reports = pd.DataFrame({"report_id": [1, 2, 3, 4, 5], "workstation_id": "M01"})
+    interventions = pd.DataFrame({"report_id": [3], "kind": ["changement_outil"]})
+    since = shifts_since_tool_change(reports, interventions, ["M01"])
+    assert since.tolist() == [0, 1, 0, 1, 2]
+
+
+def test_shifts_since_tool_change_posts_independent():
+    reports = pd.DataFrame({"report_id": [1, 2, 3, 4],
+                            "workstation_id": ["M01", "M02", "M01", "M02"]})
+    interventions = pd.DataFrame({"report_id": [4], "kind": ["changement_outil"]})
+    since = shifts_since_tool_change(reports, interventions, ["M01", "M02"])
+    assert since.to_dict() == {1: 0, 3: 1, 2: 0, 4: 0}

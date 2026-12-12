@@ -24,7 +24,6 @@ from qhse.generate.scenarios import (
     month_end_factors,
     new_operator_factors,
     no_lockout_exposure,
-    shifts_since_tool_change,
     supplier_change_factors,
     tool_wear_factors,
     unmeasured_escape_factor,
@@ -93,13 +92,6 @@ def test_m12_scrap_factors(cfg, reports):
 
 
 # --- Scénario 10 : usure d'outil ----------------------------------------------
-
-
-def test_shifts_since_tool_change_example():
-    reports = pd.DataFrame({"report_id": [1, 2, 3, 4, 5], "workstation_id": "M01"})
-    interventions = pd.DataFrame({"report_id": [3], "kind": ["changement_outil"]})
-    since = shifts_since_tool_change(reports, interventions, ["M01"])
-    assert since.tolist() == [0, 1, 0, 1, 2]
 
 
 def test_tool_wear_factors(cfg, reports):

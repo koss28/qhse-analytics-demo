@@ -16,8 +16,7 @@ import pandas as pd
 from qhse.config import load_plant_config
 from qhse.costs import attributable_cost, defect_costs, downtime_costs, post_costs
 from qhse.data import read_app_tables
-from qhse.generate.scenarios import shifts_since_tool_change
-from qhse.metrics import linear_regression, scrap_by_group
+from qhse.metrics import linear_regression, scrap_by_group, shifts_since_tool_change
 from qhse.spc import gap_to_reference, measurement_decisions
 from qhse.verification import guide_findings
 

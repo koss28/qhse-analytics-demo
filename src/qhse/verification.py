@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 
 from qhse.data import measurements_with_parts
-from qhse.generate.scenarios import shifts_since_tool_change
 from qhse.kpi import running_hours
 from qhse.metrics import (
     events_per_intervention,
@@ -29,6 +28,7 @@ from qhse.metrics import (
     scrap_by_group,
     seniority_period,
     share_vs_chance,
+    shifts_since_tool_change,
     two_proportion_test,
     two_sample_test,
     week_start,

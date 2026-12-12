@@ -14,13 +14,13 @@ import streamlit as st
 from chapters import get_chapter
 from loader import load_tables
 from qhse import plots
-from qhse.generate.scenarios import shifts_since_tool_change
 from qhse.metrics import (
     before_events,
     linear_regression,
     linear_residuals,
     mean_by_band,
     scrap_by_group,
+    shifts_since_tool_change,
     weeks_since,
     x_at,
 )
