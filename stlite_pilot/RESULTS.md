@@ -25,7 +25,10 @@ python -m http.server 8000 --directory stlite_pilot/build/guide      # зате�
 
 Отдельный публичный репозиторий https://github.com/koss28/stlite-pilot (только содержимое сборки
 + `.nojekyll` + README), GitHub Pages из ветки `main`, адрес: https://koss28.github.io/stlite-pilot/.
-Сейчас там опубликована глава 08 (сборка до разделения на цели).
+С 12.12.2026 (коммит сайта `9eee10f`, из ветки `9d482a8`): весь гид в корне
+https://koss28.github.io/stlite-pilot/, глава 08 — https://koss28.github.io/stlite-pilot/chapitre08/.
+Проверка опубликованного гида (headless Chrome): главная за 38 с с чистым кэшем, 57,8 МБ; все 15
+страниц без ошибок; текст 14/15 = Streamlit (глава 9 — проблема 9).
 `.nojekyll` обязателен: иначе Pages выбрасывает файлы на `_` (`__init__.py`) и `import qhse` падает
 (`build.py` теперь кладёт его сам).
 Обновить: `python stlite_pilot/build.py --target …`, скопировать `build/<цель>/` в клон stlite-pilot,
