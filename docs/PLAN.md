@@ -3,6 +3,7 @@
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
 - Следующая сессия: **S45**: рефакторинг (ruff, тесты на все функции metrics/spc/costs, мёртвый код, все главы онлайн). Главы 1–13 + синтез (страница 14, reports/synthese_direction.pdf) готовы, README FR+EN готов. Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/ (после push с изменениями src/qhse — Reboot app). Остаток S44: скриншоты/GIF (снимает пользователь: docs/img/01_intuition.png, 02_carte_controle.png, 03_msa.png, 04_verification.png, guide.gif) → раскомментировать блок в README. Кандидаты на S45: константы анализа повторены в страницах и в qhse.verification/qhse.synthesis (M07/M12, окна, даты) — вынести в одно место; synthesis/verification ссылаются на тексты результатов строками
+- Решение 12.12.2026: браузерная версия на stlite (без сервера) — в план (S45 перенос в main, S46 автопубликация). Пилот: ветка exp/stlite-pilot, сайт https://koss28.github.io/stlite-pilot/, итоги и замеры — stlite_pilot/RESULTS.md. Стили для телефона (dashboard/style.css) и fix сортировки главы 9 уже в main. После любого push в main — Reboot app (не только для src/qhse)
 - Блокеры: нет
 - Вопрос на S48 (повторяемость): генератор не моделирует разброс прибора (замер = истинный размер + смещение контролёра + округление 0,1 мкм) → %R&R по данным не посчитать; для проекта 2 — повторные замеры (étude R&R) в модели данных?
 - Решение 11.12.2026: сценарий 6 (конец месяца) не изучается в главах; страница 13 показывает «non étudié» как урок
@@ -137,7 +138,9 @@ qhse-analytics-demo/
 - [x] **S43** Синтез для дирекции (FR, 1 стр.): 5 выводов, €, 5 действий → PDF в `reports/` + страница в приложении.
 - [~] **S44** README полностью (FR + EN): ссылка на приложение, скриншоты/GIF, запуск за 3 команды. (Текст готов; ждём скриншоты/GIF в docs/img/, затем раскомментировать блок в README.)
 - [ ] **S45** Рефакторинг: ruff, тесты на все функции `metrics/spc/costs`, удалить мёртвый код, проверить все главы онлайн.
+  + stlite (решение 12.12.2026): перенести `stlite_pilot/` из ветки `exp/stlite-pilot` в main (сборка из main, `dashboard/style.css` уже общий), сверка 15/15 страниц со Streamlit.
 - [ ] **S46** Релиз `v1.0`, topics на GitHub, закрепить в профиле.
+  + версия stlite на GitHub Pages обновляется автоматически при push в main (GitHub Actions); ссылка «sans serveur» в README рядом со Streamlit Cloud.
 
 ### W14 — финал (вороты G1, ~07.03.2027)
 - [ ] **S47** Пост в LinkedIn (FR): «Guide statistique de l'atelier — interactif», ссылка, 3 находки.
