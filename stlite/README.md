@@ -17,6 +17,15 @@ python stlite/build.py                                   # -> stlite/build/ (non
 python -m http.server 8000 --directory stlite/build      # puis http://localhost:8000
 ```
 
+## Publication automatique
+
+À chaque push dans `main` qui touche le guide (`dashboard/`, `src/qhse/`, `data/app/`,
+`config/plant.yaml`, le PDF de synthèse ou `stlite/`), GitHub Actions
+(`.github/workflows/stlite-pages.yml`) lance `python stlite/build.py` et publie le dossier sur
+GitHub Pages : https://koss28.github.io/qhse-analytics-demo/. Republier à la main : onglet
+*Actions* → *Run workflow*. Réglage à faire une seule fois : *Settings → Pages → Source =
+GitHub Actions*.
+
 ## Fichiers
 
 | Fichier | Rôle |

@@ -1,0 +1,63 @@
+# Publie le guide « sans serveur » (stlite) sur GitHub Pages à chaque push dans main.
+#
+# Étapes : A. récupérer le dépôt ; B. Python (build.py n'utilise que la bibliothèque standard,
+# donc aucune installation de paquets) ; C. construire le site dans stlite/build ;
+# D. l'envoyer comme « artefact Pages » ; E. le publier.
+# Réglage nécessaire UNE fois sur GitHub : Settings → Pages → Source = « GitHub Actions ».
+# Adresse du site : https://koss28.github.io/qhse-analytics-demo/
+
+name: Guide sans serveur (stlite) → GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    # On ne reconstruit que si le contenu du guide change (pas pour docs/ ou les tests).
+    paths:
+      - "dashboard/**"
+      - "src/qhse/**"
+      - "data/app/**"
+      - "config/plant.yaml"
+      - "reports/synthese_direction.pdf"
+      - "stlite/**"
+      - ".github/workflows/stlite-pages.yml"
+  workflow_dispatch:          # bouton « Run workflow » : republier à la main
+
+permissions:
+  contents: read
+  pages: write                # publier sur Pages
+  id-token: write             # prouver à Pages que la publication vient de ce dépôt
+
+concurrency:                  # deux push rapprochés : seule la dernière publication compte
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: A. Récupérer le dépôt
+        uses: actions/checkout@v4
+      - name: B. Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: C. Construire le site
+        run: python stlite/build.py --output stlite/build
+      - uses: actions/configure-pages@v5
+      - name: D. Envoyer le site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          # Publication par Actions : Jekyll n'est pas lancé, les __init__.py restent servis
+          # (.nojekyll ne sert qu'à l'ancienne publication depuis une branche).
+          path: stlite/build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: E. Publier
+        id: deployment
+        uses: actions/deploy-pages@v4

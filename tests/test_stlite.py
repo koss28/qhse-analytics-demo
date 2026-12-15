@@ -97,3 +97,21 @@ def test_package_versions():
 def test_guide_pages_home_then_every_page():
     pages = entry.guide_pages(ROOT / "dashboard")
     assert len(pages) == 1 + len(list((ROOT / "dashboard" / "pages").glob("*.py")))
+
+
+def test_pages_workflow_builds_and_publishes_same_folder():
+    """Le workflow GitHub Actions construit avec build.py et publie le dossier construit."""
+    import yaml
+
+    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "stlite-pages.yml").read_text("utf-8"))
+    steps = wf["jobs"]["build"]["steps"]
+    run = next(s["run"] for s in steps if "run" in s)
+    upload = next(s for s in steps if s.get("uses", "").startswith("actions/upload-pages-artifact"))
+    assert run.startswith("python stlite/build.py --output ")
+    out = run.split("--output ")[1].strip()
+    assert upload["with"]["path"] == out
+    assert ROOT / out == build.DEFAULT_OUTPUT
+    # tout dossier lu par le guide déclenche une reconstruction
+    paths = wf[True]["push"]["paths"]  # YAML 1.1 : la clé « on » est lue comme True
+    for folder in ("dashboard/**", "src/qhse/**", "data/app/**", "stlite/**"):
+        assert folder in paths

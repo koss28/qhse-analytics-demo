@@ -8,6 +8,7 @@ de mesure, appliqués à deux ans de données d'une usine de micromécanique **i
 des curseurs, puis y répond sur les données.
 
 👉 **Le guide en ligne : [Guide statistique de l'atelier](https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/)**
+· 🌐 [Version sans serveur](https://koss28.github.io/qhse-analytics-demo/) (Python dans le navigateur, premier chargement 20 à 30 s, voir [stlite/](stlite/README.md))
 · 📄 [Synthèse pour la direction (PDF, une page)](reports/synthese_direction.pdf)
 
 ⚠️ Toutes les données, personnes et références sont **inventées**.
@@ -137,6 +138,7 @@ measurement error, applied to two years of data from a **fictional** micromechan
 sliders, then answers it on the plant's data. The app is in French.
 
 👉 **Live app: [Guide statistique de l'atelier](https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/)**
+· 🌐 [Serverless version](https://koss28.github.io/qhse-analytics-demo/) (Python runs in your browser, first load 20–30 s, see [stlite/](stlite/README.md))
 · 📄 [One-page management summary (PDF, French)](reports/synthese_direction.pdf)
 
 ⚠️ All data, people and references are **fictional**.
