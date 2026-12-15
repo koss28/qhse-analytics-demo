@@ -3,9 +3,12 @@
 La page d'accueil (app.py) et les chapitres (en-tête, lien « chapitre suivant ») lisent cette
 liste : pour ajouter ou renommer un chapitre, on ne modifie que CHAPTERS.
 Un chapitre est « disponible » quand son fichier existe dans dashboard/pages/.
+Le calendrier de la série LinkedIn (un chapitre par semaine, docs/linkedin_post.md) est ici
+aussi : l'accueil affiche le « chapitre de la semaine ».
 """
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 from pathlib import Path
 
 PAGES_DIR = Path(__file__).resolve().parent / "pages"
@@ -94,3 +97,40 @@ def next_available(number: int) -> Chapter | None:
     """Premier chapitre DISPONIBLE après `number` (lien « chapitre suivant »), ou None."""
     later = [c for c in CHAPTERS if c.number > number and c.available]
     return later[0] if later else None
+
+
+# --- Chapitre de la semaine (série LinkedIn, docs/linkedin_post.md) ----------------------
+# Un post par mardi : la semaine k (de mardi à lundi) depuis SERIES_START met en avant
+# SERIES_ORDER[k]. Tous les chapitres restent ouverts : on souligne, on ne cache rien.
+SERIES_START = date(2027, 1, 12)        # mardi du post du chapitre 1
+SERIES_ORDER = list(range(1, 14))       # 1 … 12, puis 13 (Vérification) le 06/04/2027
+
+
+def chapter_of_the_week(day: date, start: date = SERIES_START,
+                        order: list[int] = SERIES_ORDER) -> Chapter | None:
+    """Chapitre mis en avant la semaine qui contient `day`, ou None hors de la série.
+
+    Règles :
+      A. avant `start` ou après la dernière semaine : None (l'accueil n'affiche rien) ;
+      B. une semaine va du mardi au lundi, comme les posts (publiés le mardi) :
+         semaine = nombre de jours depuis `start`, divisé par 7 (division entière) ;
+      C. le numéro de chapitre de cette semaine est order[semaine].
+    Entrée : un jour (datetime.date). Sortie : Chapter ou None.
+    Exemple : chapter_of_the_week(date(2027, 1, 12)).number -> 1 (mardi, premier post)
+              chapter_of_the_week(date(2027, 1, 18)).number -> 1 (lundi, même semaine)
+              chapter_of_the_week(date(2027, 1, 19)).number -> 2
+    """
+    if day < start:                                   # A. la série n'a pas commencé
+        return None
+    week = (day - start).days // 7                    # B. semaines entières écoulées
+    if week >= len(order):                            # A. la série est finie
+        return None
+    return get_chapter(order[week])                   # C.
+
+
+def week_start(day: date, start: date = SERIES_START) -> date:
+    """Mardi qui ouvre la semaine de la série contenant `day` (même découpage que ci-dessus).
+
+    Exemple : week_start(date(2027, 1, 18)) -> date(2027, 1, 12)
+    """
+    return start + timedelta(days=7 * ((day - start).days // 7))

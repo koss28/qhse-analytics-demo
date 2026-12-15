@@ -21,6 +21,11 @@ Décision du 15/12/2026 : un post de lancement, puis un chapitre par semaine (au
 
 ## Calendrier
 
+L'accueil du guide suit ce calendrier : bloc « Chapitre de la semaine » (de mardi à lundi),
+calculé par `chapter_of_the_week` dans `dashboard/chapters.py` (`SERIES_START`, `SERIES_ORDER`).
+Changer une date ici = changer ces deux constantes. Aperçu avant le début :
+`<adresse du guide>/?jour=2027-01-19`.
+
 | Date | Post | Lien (fin de l'adresse) |
 | --- | --- | --- |
 | 05/01/2027 | Lancement | accueil |

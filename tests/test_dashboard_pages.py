@@ -3,12 +3,22 @@
 streamlit.testing.AppTest exécute le script comme Streamlit le ferait, sans navigateur.
 """
 
+from datetime import date
 from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from chapters import CHAPTERS, PAGES_DIR, get_chapter, next_available
+from chapters import (
+    CHAPTERS,
+    PAGES_DIR,
+    SERIES_ORDER,
+    SERIES_START,
+    chapter_of_the_week,
+    get_chapter,
+    next_available,
+    week_start,
+)
 from ui import BLOCKS
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard"
@@ -46,6 +56,25 @@ def test_next_available_skips_unwritten_pages():
     assert (following.number if following else None) == expected
 
 
+def test_chapter_of_the_week_tuesday_to_monday():
+    assert SERIES_START.weekday() == 1                         # un mardi, comme les posts
+    assert chapter_of_the_week(date(2027, 1, 11)) is None      # la veille du début
+    assert chapter_of_the_week(date(2027, 1, 12)).number == 1
+    assert chapter_of_the_week(date(2027, 1, 18)).number == 1  # lundi : même semaine
+    assert chapter_of_the_week(date(2027, 1, 19)).number == 2
+    assert chapter_of_the_week(date(2027, 4, 6)).number == 13  # dernier post
+    assert chapter_of_the_week(date(2027, 4, 13)) is None      # série finie
+
+
+def test_series_covers_every_chapter_once():
+    assert sorted(SERIES_ORDER) == [c.number for c in CHAPTERS]
+
+
+def test_week_start_is_the_tuesday():
+    assert week_start(date(2027, 1, 18)) == date(2027, 1, 12)
+    assert week_start(date(2027, 1, 19)) == date(2027, 1, 19)
+
+
 # --- Pages ---------------------------------------------------------------------------------
 
 
@@ -57,6 +86,27 @@ def test_home_page():
         assert chapter.title in text or chapter.available
     assert len(at.metric) == 5
     assert at.metric[0].value == "22"
+
+
+def test_home_page_chapter_of_the_week():
+    """?jour=… : le bloc montre le chapitre de cette semaine et celui de mardi prochain."""
+    at = AppTest.from_file(str(DASHBOARD / "app.py"), default_timeout=TIMEOUT)
+    at.query_params["jour"] = "2027-01-20"
+    at.run()
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "Chapitre de la semaine" in text
+    assert get_chapter(2).question in text
+    captions = " ".join(c.value for c in at.caption)
+    assert "Semaine du mardi 19/01/2027" in captions
+    assert "Mardi prochain : 3." in captions
+
+
+def test_home_page_no_block_outside_series():
+    at = AppTest.from_file(str(DASHBOARD / "app.py"), default_timeout=TIMEOUT)
+    at.query_params["jour"] = "2026-12-15"
+    at.run()
+    assert "Chapitre de la semaine" not in " ".join(m.value for m in at.markdown)
 
 
 def test_template_has_four_blocks_in_order():
