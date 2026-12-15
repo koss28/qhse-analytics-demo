@@ -4,7 +4,9 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-12-07 (measurements.origin_workstation_id; значения body_part / injury_nature; параметры quality, interventions, maintenance, safety).
+Версия: 2026-12-15 (роль controleur_production: журнал контроля control_checks, audit_remeasures, hold_decisions, red_list; поля employees.contract, parts.client_critical / drawing_rev_date, shift_reports.order_ref, corrective_actions.done_at). Предыдущая: 2026-12-07 (measurements.origin_workstation_id; значения body_part / injury_nature; параметры quality, interventions, maintenance, safety).
+
+Пометка **(П2)** = поле или таблица есть в модели, но генератор проекта 1 их пока не создаёт.
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -41,10 +43,11 @@
 | Поле | Тип | Пример |
 | --- | --- | --- |
 | employee_id | str, PK | E017 |
-| role | enum | operateur, controleur, maintenance, hse, direction, admin |
+| role | enum | operateur, controleur, controleur_production, maintenance, hse, direction, admin |
 | team | enum | matin, apres_midi, journee, nuit (nuit пока не используется) |
 | default_workstation_id | FK workstations, nullable | M07 |
 | hire_date | date | 2025-09-01 |
+| contract | enum (П2) | cdi, cdd, interim — фактор риска «intérimaire» |
 
 ### parts — детали
 | Поле | Тип | Пример |
@@ -54,6 +57,18 @@
 | d1_nominal, d1_tol_low, d1_tol_high | float, мм | 4.000, -0.010, +0.010 |
 | d2_nominal, d2_tol_low, d2_tol_high | float, мм | 2.500, -0.008, +0.008 |
 | unit_cost_eur | float | 1.80 |
+| client_critical | bool (П2) | true — есть характеристика, критичная для клиента |
+| drawing_rev_date | date, nullable (П2) | 2026-11-20 — последняя ревизия чертежа; первый запуск = дата первого shift_reports с этой деталью |
+
+### red_list — «liste rouge» деталей контролёра производства (П2)
+| Поле | Тип | Пример |
+| --- | --- | --- |
+| part_ref | FK parts | GO-2010 |
+| added_on, removed_on | date, removed_on nullable | 2027-01-05 |
+| reason | text | допуск ±5 µm, частый брак Ø1 на contrôle final |
+| added_by | FK employees | C03 |
+
+Таблица, а не флаг в parts: нужна история (деталь была в списке в момент контроля?).
 
 ### defect_types — типы брака
 | Поле | Тип | Пример |
@@ -79,6 +94,7 @@
 | workstation_id | QR или «как вчера» | FK |
 | zone, responsible, operation | авто из справочника | не хранить, вычислять |
 | part_ref | по умолчанию последний | FK |
+| order_ref | по умолчанию последний | str (П2) — OF / лот; нужен для KPI «lots rejetés» и прослеживаемости, задним числом не восстанавливается |
 | qty_produced | число | int ≥ 0 |
 | downtime_min | да/нет → минуты | int ≥ 0 |
 | comment, photo | по желанию | text, file |
@@ -156,12 +172,58 @@
 | immediate_actions, witnesses | текст | text |
 | root_cause_analysis | позже (arbre des causes) | text |
 
+### 4. Контролёр производства — журнал контроля (П2)
+
+Роль `controleur_production`: каждое утро выбирает 3–5 станков по факторам риска, проверяет их
+в первые часы (первая деталь, повторный контроль через 1–2 ч, аудит записей оператора).
+Одна запись = один контроль, в том числе без отклонений (тогда видно, сколько проверено).
+Действия, ответственный, срок, статус — в `corrective_actions` (`source_type = control_check`).
+
+**control_checks**
+| Поле | Ввод | Тип / значения |
+| --- | --- | --- |
+| check_id | авто | PK |
+| checked_at, shift | авто | datetime; shift = team автора |
+| controller_id | авто (вход) | FK employees |
+| check_type | выбор | enum: premiere_piece, recontrole, audit_poste, avant_operation_irreversible, sondage |
+| workstation_id | QR / выбор | FK |
+| operator_id, part_ref, order_ref | авто из shift_reports этой смены, иначе выбор | FK, FK, str |
+| after_setup, after_repair, new_operator | авто-подсказка, подтвердить | bool: reglage / changement_serie в этой смене; ремонт на посту ≤ 24 ч; hire_date < 28 дней или contract = interim |
+| red_list | авто | bool: part_ref в red_list на дату контроля |
+| pieces_checked, measures_count | число | int > 0 |
+| nonconforming_qty, quarantined_qty | число | int ≥ 0; quarantined — «en attente de décision» |
+| control_plan_status | выбор | enum: ok, caracteristique_absente, frequence_insuffisante |
+| instrument_status | выбор | enum: ok, absent, inadapte, defectueux |
+| operator_records | выбор | enum: conformes, ecart_remesure, frequence_non_respectee, non_renseignes |
+| finding | по желанию | text — constat / conclusions |
+| linked_maintenance_id | авто-подсказка (как в safety_events) | FK, nullable |
+
+**audit_remeasures** — перемер 2–3 деталей, которые оператор уже записал как OK
+| Поле | Тип |
+| --- | --- |
+| check_id | FK control_checks |
+| characteristic | enum: d1, d2 |
+| operator_value, controller_value | float, мм |
+
+Повторные замеры одной детали двумя людьми — основа для %R&R.
+
+**hold_decisions** — решение по изолированным деталям
+| Поле | Тип |
+| --- | --- |
+| check_id | FK control_checks |
+| qty | int > 0 |
+| decision | enum: conforme, rebut, retouche, derogation |
+| decided_at, decided_by | datetime, FK employees |
+
 ### Общее для всех: corrective_actions (план действий, проект 2)
 | Поле | Тип |
 | --- | --- |
 | source_type, source_id | ссылка на любое событие |
 | description, owner_id, due_date | text, FK, date |
 | status | a_faire, en_cours, fait, verifie |
+| done_at | date, nullable (П2) — когда выполнено; KPI «> 80 % в срок» = done_at ≤ due_date |
+
+source_type: shift_report, maintenance_event, safety_event, control_check.
 
 ---
 
@@ -170,6 +232,7 @@
 | Роль | Свои записи | Ремонты | Обслуживание операторов | Брак | HSE |
 | --- | --- | --- | --- | --- | --- |
 | Оператор / контролёр | создать, править 24 ч | — | свои | свои | только кнопка «situation dangereuse» |
+| Контролёр производства | журнал контроля: создать, править 24 ч; corrective_actions: создать | чтение (риск дня) | чтение, все посты | чтение, все посты | только кнопка «situation dangereuse» |
 | Ремонтник | создать, вести статус | все | заявки «panne» | — | только кнопка «situation dangereuse» |
 | HSE | все инциденты | чтение | чтение | — | полный доступ |
 | Direction | — | чтение | чтение | чтение | чтение без имён пострадавших |
@@ -225,3 +288,4 @@
 shift_reports 18 192 · defect_counts 61 032 · operator_interventions 8 478 ·
 measurements 65 070 · maintenance_events 1 230 · safety_events 199.
 Описание каждой колонки опубликованных данных и их профиль — `docs/data_dictionary.md`.
+Не генерируются (П2): control_checks, audit_remeasures, hold_decisions, red_list, employees.contract, parts.client_critical / drawing_rev_date, shift_reports.order_ref, corrective_actions (генерация журнала — вариант B в `docs/proposition_controleur_production.md`, решение не принято).
