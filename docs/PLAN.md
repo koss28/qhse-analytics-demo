@@ -151,7 +151,7 @@ qhse-analytics-demo/
 ### W15 — роль «contrôleur qualité production» (вариант B, решение 15.12.2026)
 Спецификация: `docs/data_model.md` (П2) и `docs/proposition_controleur_production.md`.
 - [x] **S49** Генератор: `employees.contract`, `parts.client_critical` / `drawing_rev_date`, `shift_reports.order_ref`, `red_list`, сотрудник C03 (`controleur_production`, journee), `control_checks` + `audit_remeasures` + `hold_decisions` (C03 выбирает станки по риску), `corrective_actions` с `done_at`; закономерность 13 «после ремонта / наладки NOK чаще»; параметры в `plant.yaml`; checks, parquet, data_dictionary, тесты.
-- [ ] **S50** `src/qhse/control.py`: факторы риска пост × день, веса по данным (насколько фактор повышает брак), `risk_of_the_day` → топ-5; тесты; сравнение с правилом «≥ 2 фактора».
+- [x] **S50** `src/qhse/control.py`: факторы риска пост × день, веса по данным (насколько фактор повышает брак), `risk_of_the_day` → топ-5; тесты; сравнение с правилом «≥ 2 фактора». (15.12.2026: веса = регрессия Пуассона по 2024, проверка на 2025; + 2 фактора из данных — «outil en fin de vie», «rebut du poste en hausse 10 j»; факторы тяжести — цена, критичность — не взвешиваются (вероятность ≠ тяжесть). 2025, 5 станков/день: правило «число факторов» 8 744 ppm / 37,6 % брака дня, взвешенное 10 265 ppm / 43,0 %, наугад 8 481 ppm / 36,0 %.)
 - [ ] **S51** `control.py`: 6 KPI плана (rebuts € и PPM скользящие 3 мес., lots > 10 % NC, NOK у станка, NOK после наладки / ремонта, аудиты поста, действия в срок) + тесты.
 - [ ] **S52** Страница 15 «Tableau du contrôleur» (риск дня, KPI недели) + проверка закономерности 13 на странице 13 + stlite + README.
 

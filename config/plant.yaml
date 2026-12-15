@@ -247,6 +247,13 @@ control:
   often_rejected_top: 2          # « souvent rejeté » : 2 pièces (sur 8) au plus fort taux de défauts tardifs
   often_rejected_window_days: 90 #   (contrôle final + client), sur les 90 jours précédents
   daily_machines: 5              # machines contrôlées en priorité chaque matin (règle : les plus de facteurs)
+  # Facteurs trouvés dans les données (S50), absents du plan de travail : calculés et pesés,
+  # pas utilisés par le contrôleur du journal (il suit son plan : les 8 facteurs)
+  worn_tool_fraction: 0.8        # outil à plus de 80 % de sa durée de vie moyenne (interventions.tool_life_shifts)
+  recent_scrap_days: 10          # rebut du poste sur les 10 jours précédents…
+  recent_scrap_ratio: 1.5        # …au moins 1,5 fois la médiane des postes suivis
+  # Poids des facteurs (S50) : appris sur la 1re année, évalués sur la 2e
+  weights_train_until: 2025-01-01
   # Contrôles
   pieces_checked:                # nombre de pièces contrôlées : entier uniforme [min, max]
     premiere_piece: [1, 3]

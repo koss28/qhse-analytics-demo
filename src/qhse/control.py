@@ -5,9 +5,13 @@ machines où les facteurs de risque se cumulent et les contrôle dans les premi�
 (première pièce, recontrôle, audit des enregistrements de l'opérateur). Ce module calcule ce
 qu'il regarde, à partir des tables de l'usine :
 
-    risk_factors(tables, cfg)     les 8 facteurs de risque de chaque poste, chaque jour ;
+    risk_factors(tables, cfg)     les facteurs de risque de chaque poste, chaque jour ;
     often_rejected_by_month(…)    les pièces « souvent rejetées » au contrôle final, mois par mois ;
-    red_list(tables, cfg)         la liste rouge des pièces (avec son historique).
+    red_list(tables, cfg)         la liste rouge des pièces (avec son historique) ;
+    factor_effects(…)             de combien chaque facteur augmente le rebut (régression de
+                                  Poisson), d'où un POIDS par facteur ;
+    risk_of_the_day(…)            les 5 machines du jour, par score pondéré ;
+    compare_rules(…)              la règle « nombre de facteurs » contre la règle pondérée.
 
 Les facteurs (section 1 du plan de travail du contrôleur,
 docs/proposition_controleur_production.md) :
@@ -21,12 +25,26 @@ docs/proposition_controleur_production.md) :
     first_run         pièce relancée peu après une révision de plan
     expensive_part    pièce chère (seuil control.expensive_part_eur)
 
+Deux facteurs en plus, trouvés dans les données (S50), absents du plan de travail :
+
+    worn_tool         outil en fin de vie (équipes depuis le changement d'outil)
+    recent_scrap      rebut du poste en hausse sur les 10 derniers jours
+
+Probabilité et gravité : certains facteurs rendent le défaut plus PROBABLE (réglage, outil
+usé…), d'autres le rendent plus COÛTEUX s'il arrive (pièce chère, critique client). Les
+poids appris sur le rebut ne mesurent que la probabilité : c'est voulu, la gravité se juge à
+part (comme en AMDEC : occurrence × gravité).
+
 Les tables peuvent venir du générateur (dates = datetime.date) ou de data/app (datetime64) :
 les dates sont ramenées à des jours sans heure (Timestamp à minuit, heure de Paris).
 Tous les seuils sont dans config/plant.yaml, bloc « control ».
 """
 
+import numpy as np
 import pandas as pd
+from scipy import stats
+
+from qhse.metrics import shifts_since_tool_change
 
 TIMEZONE = "Europe/Paris"
 
@@ -34,6 +52,11 @@ FACTORS = [
     "tight_tolerance", "client_critical", "often_rejected", "after_setup",
     "after_repair", "new_operator", "first_run", "expensive_part",
 ]
+
+DATA_FACTORS = ["worn_tool", "recent_scrap"]       # trouvés dans les données (S50)
+ALL_FACTORS = FACTORS + DATA_FACTORS
+# Facteurs de GRAVITÉ (coût d'un défaut), pas de probabilité
+SEVERITY_FACTORS = ["client_critical", "expensive_part"]
 
 # Libellés français, pour les pages
 FACTOR_LABELS = {
@@ -45,6 +68,8 @@ FACTOR_LABELS = {
     "new_operator": "Nouvel opérateur, intérimaire, remplaçant",
     "first_run": "Relance après modification de plan",
     "expensive_part": "Pièce chère",
+    "worn_tool": "Outil en fin de vie",
+    "recent_scrap": "Rebut du poste en hausse (10 jours)",
 }
 
 LATE_STAGES = ["controle_final", "client"]        # défauts trouvés APRÈS le poste
@@ -229,12 +254,14 @@ def risk_factors(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFrame:
         C. facteurs du jour : réglage / changement de série dans l'une des équipes ; réparation
            ou préventif terminés la veille ou le jour même ; nouvel opérateur, intérimaire
            récent ou remplaçant dans l'une des équipes ;
-        D. n_factors = nombre de facteurs présents ; on_red_list = pièce sur la liste rouge.
+        D. facteurs des données : outil en fin de vie au début de la journée ; rebut du poste
+           des 10 derniers jours nettement au-dessus des autres postes ;
+        E. n_factors = nombre des 8 facteurs du plan ; on_red_list = pièce sur la liste rouge.
 
     Entrée : tables (shift_reports, operator_interventions, maintenance_events, defect_counts,
              parts, employees, workstations), cfg.
-    Sortie : DataFrame, une ligne par (date, workstation_id) : part_ref, order_ref, les 8
-             colonnes de FACTORS (bool), n_factors, on_red_list, linked_maintenance_id
+    Sortie : DataFrame, une ligne par (date, workstation_id) : part_ref, order_ref, les 10
+             colonnes de ALL_FACTORS (bool), n_factors, on_red_list, linked_maintenance_id
              (dernière intervention prise en compte, sinon vide).
     Exemple : M07 le 2024-05-16 (casse de broche réparée la veille) -> after_repair True,
               linked_maintenance_id = numéro de cette réparation.
@@ -285,11 +312,15 @@ def risk_factors(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFrame:
     out["after_repair"] = linked.notna().to_numpy()
     out["linked_maintenance_id"] = linked.to_numpy()
 
-    # D. synthèse
+    # D. facteurs trouvés dans les données (outil usé, rebut récent)
+    out["worn_tool"] = _worn_tool(tables, cfg, reports, out)
+    out["recent_scrap"] = _recent_scrap(tables, cfg, out)
+
+    # E. synthèse : le contrôleur compte les 8 facteurs de son plan
     out["n_factors"] = out[FACTORS].sum(axis=1).astype(int)
     out["on_red_list"] = on_red_list(red_list(tables, cfg), out["part_ref"], out["day"])
     out = out.rename(columns={"day": "date"})
-    return out[["date", "workstation_id", "part_ref", "order_ref", *FACTORS, "n_factors",
+    return out[["date", "workstation_id", "part_ref", "order_ref", *ALL_FACTORS, "n_factors",
                 "on_red_list", "linked_maintenance_id"]].reset_index(drop=True)
 
 
@@ -309,3 +340,217 @@ def daily_counts(risk: pd.DataFrame, min_factors: int = 2) -> pd.Series:
     """
     hit = risk["n_factors"] >= min_factors
     return hit.groupby(risk["date"]).sum().astype(int)
+
+
+# --- Facteurs trouvés dans les données -------------------------------------------------
+
+
+def _worn_tool(tables: dict[str, pd.DataFrame], cfg: dict, reports: pd.DataFrame,
+               out: pd.DataFrame) -> pd.Series:
+    """Outil en fin de vie au début de la journée.
+
+    Règle : équipes depuis le dernier changement d'outil (première équipe du jour) ≥
+    control.worn_tool_fraction × durée de vie moyenne de l'outil du type de poste
+    (interventions.tool_life_shifts). Ex. machine : 0,8 × 6 = 4,8 -> à partir de 5 équipes.
+    """
+    life = cfg["interventions"]["tool_life_shifts"]
+    ws_type = tables["workstations"].set_index("workstation_id")["ws_type"]
+    since = shifts_since_tool_change(reports, tables["operator_interventions"],
+                                     list(out["workstation_id"].unique()))
+    first = reports.drop_duplicates(["day", "workstation_id"])        # 1re équipe du jour
+    first = first.assign(since=first["report_id"].map(since))
+    key = first.set_index(["day", "workstation_id"])["since"]
+    value = pd.Series(key.reindex(pd.MultiIndex.from_frame(out[["day", "workstation_id"]]))
+                      .to_numpy(), index=out.index)
+    limit = out["workstation_id"].map(ws_type).map(life) * cfg["control"]["worn_tool_fraction"]
+    return (value >= limit).fillna(False).astype(bool)
+
+
+def post_day_scrap(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Rebut trouvé au poste et pièces produites, par (jour, poste).
+
+    Sortie : DataFrame [date, workstation_id, found, qty_produced] ; found = défauts « au
+    poste » ou « ébavurage » déclarés par l'opérateur du poste.
+    """
+    reports = tables["shift_reports"].assign(date=lambda r: to_day(r["date"]))
+    own = tables["defect_counts"]
+    own = own[own["detection_stage"].isin(["au_poste", "ebavurage"])]
+    found = own.groupby("report_id")["qty"].sum()
+    reports = reports.assign(found=reports["report_id"].map(found).fillna(0))
+    return (reports.groupby(["date", "workstation_id"])[["found", "qty_produced"]].sum()
+            .reset_index())
+
+
+def _recent_scrap(tables: dict[str, pd.DataFrame], cfg: dict, out: pd.DataFrame) -> pd.Series:
+    """Rebut du poste en hausse : les N jours précédents, nettement au-dessus des autres.
+
+    Règle : taux de rebut du poste sur les control.recent_scrap_days jours AVANT ce jour
+    (le matin, on ne connaît que le passé) ≥ control.recent_scrap_ratio × médiane des taux
+    des postes suivis sur la même fenêtre.
+    """
+    params = cfg["control"]
+    daily = post_day_scrap(tables)
+    daily = daily[daily["workstation_id"].isin(out["workstation_id"].unique())]
+    window = f"{params['recent_scrap_days']}D"
+    rolled = []
+    for ws, g in daily.groupby("workstation_id"):
+        g = g.set_index("date").sort_index()
+        r = g[["found", "qty_produced"]].rolling(window, closed="left").sum()
+        rolled.append(r.assign(workstation_id=ws).reset_index())
+    rolled = pd.concat(rolled, ignore_index=True)
+    rolled["rate"] = rolled["found"] / rolled["qty_produced"].where(rolled["qty_produced"] > 0)
+    rolled["median"] = rolled.groupby("date")["rate"].transform("median")
+    rolled["flag"] = rolled["rate"] >= params["recent_scrap_ratio"] * rolled["median"]
+    flag = rolled.set_index(["date", "workstation_id"])["flag"]
+    keys = pd.MultiIndex.from_frame(out[["day", "workstation_id"]])
+    return pd.Series(flag.reindex(keys).fillna(False).to_numpy(dtype=bool), index=out.index)
+
+
+# --- S50 : poids des facteurs, machines du jour ----------------------------------------
+
+
+def poisson_rate_ratios(x: pd.DataFrame, found: pd.Series, exposure: pd.Series,
+                        iterations: int = 50) -> pd.DataFrame:
+    """Régression de Poisson : de combien chaque facteur multiplie le taux de rebut.
+
+    Pourquoi pas une simple comparaison « avec / sans » ? Les facteurs vont ensemble (une
+    machine réparée a souvent été réglée) : comparer un facteur seul lui attribue l'effet des
+    autres (chapitre 5, facteur commun). La régression estime l'effet de chaque facteur
+    À AUTRES FACTEURS ÉGAUX.
+
+    Modèle : défauts ~ Poisson(pièces × taux), log(taux) = b0 + b1·x1 + … + bk·xk.
+    Rapport de taux (rate ratio) d'un facteur = exp(b) : 1,5 -> + 50 % de rebut quand il est
+    présent. Estimation par moindres carrés repondérés (IRLS), la méthode classique ;
+    intervalle à 95 % = exp(b ± 1,96 × erreur type).
+
+    Entrée : x (colonnes 0/1, une par facteur), found (défauts), exposure (pièces > 0).
+    Sortie : DataFrame indexé par facteur : coef, se, rate_ratio, ci_low, ci_high, p_value.
+    Exemple : un facteur qui double le rebut -> rate_ratio ≈ 2, ci_low > 1, p_value petite.
+    """
+    # A. matrice : constante + facteurs (0/1) ; décalage log(pièces)
+    X = np.column_stack([np.ones(len(x)), x.to_numpy(dtype=float)])
+    y = found.to_numpy(dtype=float)
+    offset = np.log(exposure.to_numpy(dtype=float))
+    beta = np.zeros(X.shape[1])
+    beta[0] = np.log(y.sum() / exposure.sum())                    # départ : taux moyen
+    # B. IRLS : à chaque tour, une régression linéaire pondérée sur une réponse « travaillée »
+    for _ in range(iterations):
+        mu = np.exp(offset + X @ beta)                            # défauts attendus
+        z = X @ beta + (y - mu) / mu                              # réponse travaillée
+        w = mu                                                    # poids de Poisson
+        xtw = X.T * w
+        new = np.linalg.solve(xtw @ X, xtw @ z)
+        if np.max(np.abs(new - beta)) < 1e-10:
+            beta = new
+            break
+        beta = new
+    # C. erreurs types : racine de la diagonale de (X' W X)^-1
+    mu = np.exp(offset + X @ beta)
+    cov = np.linalg.inv((X.T * mu) @ X)
+    se = np.sqrt(np.diag(cov))
+    coef, se = beta[1:], se[1:]
+    z_stat = coef / se
+    return pd.DataFrame({
+        "coef": coef, "se": se, "rate_ratio": np.exp(coef),
+        "ci_low": np.exp(coef - 1.96 * se), "ci_high": np.exp(coef + 1.96 * se),
+        "p_value": 2 * stats.norm.sf(np.abs(z_stat)),
+    }, index=list(x.columns))
+
+
+def factor_effects(risk: pd.DataFrame, scrap: pd.DataFrame, until=None,
+                   factors: list[str] = ALL_FACTORS) -> pd.DataFrame:
+    """Effet de chaque facteur sur le rebut du poste ce jour-là, et le poids qui en découle.
+
+    Règles :
+        A. données : les postes-jours avant `until` (apprentissage), avec production > 0 ;
+           les facteurs absents de cette période sont ignorés (effet inconnu) ;
+        B. régression de Poisson (poisson_rate_ratios) ;
+        C. poids = log(rapport de taux) si l'intervalle à 95 % est entièrement au-dessus de 1
+           (le facteur augmente le rebut, preuve à l'appui), sinon 0 : on ne pèse pas un effet
+           qui pourrait être du hasard ;
+        D. facteurs de gravité (SEVERITY_FACTORS : pièce chère, critique client) : poids 0.
+           Leur effet est affiché mais pas pesé : ils disent ce que coûte un défaut, pas s'il
+           arrivera ; un lien avec le rebut viendrait des machines qui les fabriquent
+           (facteur commun, chapitre 5).
+    Entrée : risk (risk_factors), scrap (post_day_scrap), until (date de fin, exclue).
+    Sortie : DataFrame indexé par facteur : rate_ratio, ci_low, ci_high, p_value, weight,
+             share (part des postes-jours où il est présent), severity (facteur de gravité).
+    Exemple : new_operator rate_ratio 2,6 [2,3 ; 3,0] -> poids log(2,6) = 0,96.
+    """
+    data = risk.merge(scrap, on=["date", "workstation_id"])
+    if until is not None:
+        data = data[data["date"] < pd.Timestamp(until)]
+    data = data[data["qty_produced"] > 0]
+    present = [f for f in factors if data[f].any()]                       # A.
+    fit = poisson_rate_ratios(data[present].astype(int), data["found"],   # B.
+                              data["qty_produced"])
+    fit["weight"] = np.where(fit["ci_low"] > 1, fit["coef"], 0.0)          # C.
+    fit.loc[fit.index.isin(SEVERITY_FACTORS), "weight"] = 0.0             # D.
+    fit = fit.reindex(factors)
+    fit["weight"] = fit["weight"].fillna(0.0)
+    fit["share"] = data[factors].mean().astype(float)
+    fit["severity"] = [f in SEVERITY_FACTORS for f in factors]
+    return fit[["rate_ratio", "ci_low", "ci_high", "p_value", "weight", "share", "severity"]]
+
+
+def risk_score(risk: pd.DataFrame, weights: pd.Series) -> pd.Series:
+    """Score pondéré de chaque poste-jour : somme des poids des facteurs présents.
+
+    exp(score) = rebut attendu par rapport à un poste sans facteur (× 1,8 si score 0,6).
+    """
+    w = weights.reindex(ALL_FACTORS).fillna(0.0)
+    return (risk[ALL_FACTORS].astype(float) @ w.to_numpy()).rename("score")
+
+
+def risk_of_the_day(day_risk: pd.DataFrame, weights: pd.Series, n: int = 5) -> pd.DataFrame:
+    """Les `n` machines à contrôler en premier ce jour-là, par score pondéré décroissant.
+
+    Ex-aequo : d'abord le plus de facteurs du plan, puis l'ordre des postes (résultat stable,
+    même liste pour la même journée).
+    Entrée : lignes de risk_factors pour UN jour ; poids (factor_effects()["weight"]).
+    Sortie : ces lignes + colonne score, les n premières.
+    """
+    out = day_risk.assign(score=risk_score(day_risk, weights))
+    out = out.sort_values(["score", "n_factors", "workstation_id"],
+                          ascending=[False, False, True], kind="stable")
+    return out.head(n)
+
+
+def compare_rules(risk: pd.DataFrame, scrap: pd.DataFrame, weights: pd.Series, since,
+                  n: int = 5, seed: int = 42) -> pd.DataFrame:
+    """Quelle règle envoie le contrôleur là où le rebut se produit ? (évaluation sur `since`…)
+
+    Trois règles, chaque jour, n machines :
+        - « nombre de facteurs » : la règle du plan (les plus de facteurs, ex-aequo au hasard) ;
+        - « score pondéré » : risk_of_the_day avec les poids appris AVANT `since` ;
+        - « au hasard » : n machines tirées au sort (le point de comparaison).
+    Mesures : rebut moyen des machines choisies (ppm) et part du rebut de la journée qui a
+    lieu sur ces machines (« capturé »).
+    Entrée : risk, scrap (post_day_scrap), poids, date de début de l'évaluation, n, graine.
+    Sortie : DataFrame indexé par règle : ppm, captured (0–1), days.
+    """
+    rng = np.random.default_rng(seed)
+    data = risk.merge(scrap, on=["date", "workstation_id"])
+    data = data[data["date"] >= pd.Timestamp(since)]
+    data = data.assign(score=risk_score(data, weights))
+    totals = {"nombre de facteurs": [0.0, 0.0], "score pondéré": [0.0, 0.0],
+              "au hasard": [0.0, 0.0]}
+    day_found_total = 0.0
+    days = 0
+    for _, day in data.groupby("date"):
+        days += 1
+        day_found_total += day["found"].sum()
+        key = rng.random(len(day))
+        by_count = day.iloc[np.lexsort((key, -day["n_factors"].to_numpy()))[:n]]
+        by_score = risk_of_the_day(day, weights, n)
+        at_random = day.iloc[rng.permutation(len(day))[:n]]
+        for name, chosen in (("nombre de facteurs", by_count), ("score pondéré", by_score),
+                             ("au hasard", at_random)):
+            totals[name][0] += chosen["found"].sum()
+            totals[name][1] += chosen["qty_produced"].sum()
+    rows = {name: {"ppm": 1e6 * f / q if q else np.nan,
+                   "captured": f / day_found_total if day_found_total else np.nan,
+                   "days": days}
+            for name, (f, q) in totals.items()}
+    return pd.DataFrame(rows).T
+

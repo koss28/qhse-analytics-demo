@@ -202,3 +202,60 @@ def test_journal_same_seed_same_rows(tables, cfg):
     b = build_control_journal(cfg, tables, np.random.default_rng(5), 3.0)
     for name in a:
         pd.testing.assert_frame_equal(a[name], b[name])
+
+
+# --- S50 : facteurs des données, poids, machines du jour -------------------------------
+
+
+def test_data_factors_computed(risk):
+    assert set(control.DATA_FACTORS) <= set(risk.columns)
+    assert 0.05 < risk["worn_tool"].mean() < 0.5
+    by_post = risk.groupby("workstation_id")["recent_scrap"].mean()
+    assert by_post.idxmax() == "M12"          # machine ancienne : rebut × 2 (scénario 2)
+    # le contrôleur compte les 8 facteurs de son plan, pas ceux des données
+    assert (risk["n_factors"] == risk[control.FACTORS].sum(axis=1)).all()
+
+
+def test_poisson_rate_ratios_recovers_known_effects():
+    rng = np.random.default_rng(42)
+    n = 20_000
+    x = pd.DataFrame({"a": rng.random(n) < 0.3, "b": rng.random(n) < 0.5}).astype(int)
+    exposure = pd.Series(rng.integers(500, 1500, n))
+    rate = 0.005 * np.exp(np.log(2.0) * x["a"] + 0.0 * x["b"])      # a : × 2 ; b : aucun effet
+    found = pd.Series(rng.poisson(exposure * rate))
+    fit = control.poisson_rate_ratios(x, found, exposure)
+    assert fit.loc["a", "rate_ratio"] == pytest.approx(2.0, rel=0.03)
+    assert fit.loc["a", "ci_low"] > 1 and fit.loc["a", "p_value"] < 0.001
+    assert fit.loc["b", "ci_low"] < 1 < fit.loc["b", "ci_high"]
+
+
+def test_factor_effects_weights(risk, tables):
+    scrap = control.post_day_scrap(tables)
+    eff = control.factor_effects(risk, scrap)
+    assert list(eff.index) == control.ALL_FACTORS
+    assert (eff.loc[control.SEVERITY_FACTORS, "weight"] == 0).all()     # gravité : pas pesée
+    not_proven = eff["ci_low"].fillna(0) <= 1
+    assert (eff.loc[not_proven, "weight"] == 0).all()
+    assert eff.loc["recent_scrap", "weight"] > 0
+
+
+def test_risk_score_and_risk_of_the_day():
+    day = pd.DataFrame({f: [False] * 3 for f in control.ALL_FACTORS})
+    day["workstation_id"] = ["A", "B", "C"]
+    day["n_factors"] = [2, 0, 1]
+    day.loc[1, "recent_scrap"] = True
+    day.loc[2, "worn_tool"] = True
+    weights = pd.Series({"recent_scrap": 0.7, "worn_tool": 0.2})
+    assert list(control.risk_score(day, weights)) == pytest.approx([0.0, 0.7, 0.2])
+    top = control.risk_of_the_day(day, weights, 2)
+    assert list(top["workstation_id"]) == ["B", "C"]
+
+
+def test_compare_rules_on_generated_year(risk, tables):
+    scrap = control.post_day_scrap(tables)
+    eff = control.factor_effects(risk, scrap, until="2024-07-01")
+    result = control.compare_rules(risk, scrap, eff["weight"], since="2024-07-01")
+    assert list(result.index) == ["nombre de facteurs", "score pondéré", "au hasard"]
+    assert result["captured"].between(0, 1).all()
+    # la règle pondérée envoie le contrôleur là où le rebut est plus fréquent
+    assert result.loc["score pondéré", "ppm"] > result.loc["au hasard", "ppm"]
