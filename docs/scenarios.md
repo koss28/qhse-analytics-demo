@@ -29,7 +29,7 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
 | 10 | Usure d'outil : rebut × (1 + 0,72 × équipes depuis le dernier `changement_outil` / durée de vie de l'outil) | `operator_interventions` (changement_outil), `defect_counts` | % de rebut selon le nombre d'équipes depuis le changement ; régression (pente) | 4, 10 |
 | 11 | Intervention sans consignation (LOTO) : événements HSE du technicien × 4 | `maintenance_events.lockout_done`, `safety_events` pendant l'intervention | taux d'événements par intervention avec / sans LOTO ; risque relatif, test exact de Fisher | 7, 8 |
 | 12 | Postes sans autocontrôle (M09, M10) : défauts échappés × 3 | `defect_counts.detection_stage` (controle_final, client) par `origin_workstation_id` | part détectée tard : M09/M10 vs autres machines ; coût selon l'étape de détection | 8, coût |
-| 13 | Première pièce plus souvent NOK après réglage ou réparation | `control_checks` (premiere_piece, after_setup, after_repair) | comparaison de deux proportions : NOK de première pièce après intervention vs ordinaire | 15 (S52) |
+| 13 | Première pièce plus souvent NOK après réglage ou réparation | `control_checks` (premiere_piece, after_setup, after_repair) | comparaison de deux proportions : NOK de première pièce après intervention vs ordinaire | 15 (tableau du contrôleur) |
 
 ## Détail des scénarios
 

@@ -10,6 +10,7 @@ des curseurs, puis y répond sur les données.
 👉 **Le guide en ligne : [Guide statistique de l'atelier](https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/)**
 · 🌐 [Version sans serveur](https://koss28.github.io/qhse-analytics-demo/) (Python dans le navigateur, premier chargement 20 à 30 s, voir [stlite/](stlite/README.md))
 · 📄 [Synthèse pour la direction (PDF, une page)](reports/synthese_direction.pdf)
+· 🧭 page « Tableau du contrôleur qualité production » : quelles machines contrôler ce matin
 
 ⚠️ Toutes les données, personnes et références sont **inventées**.
 
@@ -58,7 +59,10 @@ Chaque chapitre suit le même plan, et se lit en 5 à 10 minutes :
 - un contrôleur mesure **3 µm trop haut** ; séparé de l'effet de son équipe par une comparaison à
   conditions égales ;
 - **le leurre est écarté** : le jour de la semaine n'a pas d'effet sur les accidents, et le
-  guide ne prétend pas le contraire.
+  guide ne prétend pas le contraire ;
+- pour le contrôleur qualité production : pesés par les données (régression de Poisson apprise
+  sur 2024), les facteurs de risque l'envoient là où se fait **43 %** du rebut du jour, contre
+  36 % au hasard ; une première pièce après réparation est NOK **4 fois** plus souvent.
 
 ### Données fictives, phénomènes cachés
 
@@ -73,13 +77,15 @@ ans (2024–2025) d'une usine de 22 postes en 2 × 8 et en journée :
 | `operator_interventions` | 8 478 | changements d'outil, réglages, changements de série |
 | `maintenance_events` | 1 230 | pannes, préventifs, consignation (LOTO) |
 | `safety_events` | 199 | accidents, soins, presqu'accidents, situations dangereuses |
+| `control_checks` | 5 840 | journal du contrôleur : première pièce, recontrôle, audit, sondage |
+| `audit_remeasures`, `hold_decisions`, `corrective_actions`, `red_list` | 1 049 · 435 · 596 · 8 | remesures d'audit, décisions sur pièces isolées, actions, liste rouge |
 
 Plus 5 référentiels (zones, postes, personnes, pièces, types de défaut). Chaque table et chaque
 colonne : [docs/data_dictionary.md](docs/data_dictionary.md) ; le modèle : [docs/data_model.md](docs/data_model.md).
 
-Douze phénomènes y sont **cachés volontairement** (dont un leurre, qui ne doit rien donner).
+Treize phénomènes y sont **cachés volontairement** (dont un leurre, qui ne doit rien donner).
 La page 13 du guide refait le test de chaque chapitre et le confronte à la clé :
-10 phénomènes trouvés sur 10 cherchés, leurre écarté, un phénomène non étudié.
+11 phénomènes trouvés sur 11 cherchés, leurre écarté, un phénomène non étudié.
 La clé des réponses : [docs/scenarios.md](docs/scenarios.md) (⚠️ à lire **après** le guide).
 
 ### Démarrage en 3 commandes
@@ -156,7 +162,9 @@ Every chapter follows the same four blocks and takes 5–10 minutes:
 Chapters: mean and dispersion · capability Cp/Cpk · sampling and the central limit theorem ·
 control charts · correlation · confidence intervals · tests and p-values · proportions and χ² ·
 rare events (Poisson) · regression · measurement system analysis (MSA); plus the cost of poor
-quality and a verification page.
+quality, a verification page, and a **production quality inspector board** (which 5 machines
+to check first each morning, with risk-factor weights learned by Poisson regression, and the
+6 KPIs of the inspector's work plan).
 
 **What the guide finds:** poor quality costs **≈ €279k per year** (58 % machine downtime); an
 old machine (M12) fails **1.9×** more often; every shift since the last tool change adds
@@ -168,10 +176,11 @@ a like-for-like comparison); and the **decoy is rejected** — weekday has no ef
 A reproducible generator (`numpy.random.default_rng`, published seed **43**) produces two years
 (2024–2025) for a 22-workstation plant: 18,192 shift reports, 61,032 defect records, 65,070
 diameter measurements, 8,478 operator interventions, 1,230 maintenance events and 199 safety
-events, plus 5 reference tables ([data dictionary](docs/data_dictionary.md), in French).
+events, a quality inspector's journal (5,840 checks with remeasures, hold decisions and
+corrective actions), plus 5 reference tables ([data dictionary](docs/data_dictionary.md), in French).
 
-Twelve effects are **deliberately hidden** in the data, including one decoy that must show
-nothing. Page 13 re-runs each chapter's test and checks it against the answer key: 10 of 10
+Thirteen effects are **deliberately hidden** in the data, including one decoy that must show
+nothing. Page 13 re-runs each chapter's test and checks it against the answer key: 11 of 11
 investigated effects found, decoy rejected, one effect never investigated.
 Answer key: [docs/scenarios.md](docs/scenarios.md) (spoilers — read it **after** the guide).
 

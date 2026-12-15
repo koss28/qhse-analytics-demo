@@ -13,7 +13,8 @@ from chapters import CHAPTERS, PAGES_DIR, chapter_of_the_week, week_start
 from loader import load_tables
 from ui import APP_TITLE, BLOCKS, REPO_URL, page_link, page_setup
 
-SYNTHESIS_PAGE = PAGES_DIR / "14_Synthese_direction.py"  # page hors chapitres
+SYNTHESIS_PAGE = PAGES_DIR / "14_Synthese_direction.py"  # pages hors chapitres
+CONTROLLER_PAGE = PAGES_DIR / "15_Tableau_du_controleur.py"
 
 page_setup("Accueil")
 
@@ -81,6 +82,11 @@ for chapter in CHAPTERS:
 if SYNTHESIS_PAGE.exists():
     page_link("pages/14_Synthese_direction.py", "Synthèse pour la direction", "📄")
     st.caption("Cinq constats chiffrés, cinq actions : le guide résumé en une page.")
+if CONTROLLER_PAGE.exists():
+    page_link("pages/15_Tableau_du_controleur.py", "Tableau du contrôleur qualité production",
+              "🧭")
+    st.caption("Les méthodes du guide au service d'un poste : quelles machines contrôler ce "
+               "matin, et les 6 indicateurs du mois.")
 
 # --- C. Les données ----------------------------------------------------------------------
 st.subheader("Les données : l'atelier MicroMéca Demo")

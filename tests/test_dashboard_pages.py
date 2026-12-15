@@ -86,6 +86,8 @@ def test_home_page():
         assert chapter.title in text or chapter.available
     assert len(at.metric) == 5
     assert at.metric[0].value == "22"
+    captions = " ".join(c.value for c in at.caption)
+    assert "quelles machines contrôler ce matin" in captions    # page 15, hors chapitres
 
 
 def test_home_page_chapter_of_the_week():
@@ -636,12 +638,12 @@ def test_page12_application_costs():
 
 def test_page13_simulation_and_verification_table():
     at = run_page(get_chapter(13).path)
-    assert _metric(at, "Trouvés en moyenne") == "8,8 / 11"
+    assert _metric(at, "Trouvés en moyenne") == "9,6 / 12"
     assert _metric(at, "Au moins une fausse alerte") == "5 %"
     at.slider[1].set_value(20).run()   # 20 leurres : une fausse alerte devient probable
     assert _metric(at, "Au moins une fausse alerte") == "63 %"
-    # données : 10 trouvés sur 10 cherchés, leurre écarté, fin de mois non étudiée
-    assert _metric(at, "Trouvés") == "10 / 10" and _metric(at, "Fausses alertes") == "0"
+    # données : 11 trouvés sur 11 cherchés, leurre écarté, fin de mois non étudiée
+    assert _metric(at, "Trouvés") == "11 / 11" and _metric(at, "Fausses alertes") == "0"
     assert _metric(at, "Non étudiés") == "1"
     texts = " ".join(m.value for m in at.markdown)
     assert "**bien écarté**" in texts and "scénario 6 (fin de mois" in texts
@@ -654,3 +656,26 @@ def test_page14_synthesis():
     assert "**1. M12, la machine la plus chère** — **29,4 k€ par an**" in texts
     assert "Non étudié : fin de mois" in texts
     assert len(at.get("download_button")) == 1
+
+
+def test_page15_controller_board():
+    at = run_page(PAGES_DIR / "15_Tableau_du_controleur.py")
+    # A. machines du jour : 5 lignes, la plus risquée du 31/12/2025 en haut
+    top = at.dataframe[0].value
+    assert len(top) == 5 and top.iloc[0]["machine"] == "M12"
+    assert top.iloc[0]["rebut attendu"] == "× 2,16"
+    # C. règles comparées sur 2025 : le score pondéré bat le hasard
+    assert _metric(at, "Score pondéré") == "43,0 %" and _metric(at, "Au hasard") == "36,0 %"
+    # D. indicateurs (décembre 2025, semaine du 29/12)
+    assert _metric(at, "2. Lots > 10 % NC") == "0 / 56"
+    assert _metric(at, "4. 1re pièce NOK après réparation") == "10,8 %"
+    texts = " ".join(m.value for m in at.markdown)
+    assert "n'est **jamais** atteint" in texts and "**4,2 fois**" in texts
+    assert "4 mois sur 24" in texts
+
+
+def test_page15_day_without_production():
+    at = run_page(PAGES_DIR / "15_Tableau_du_controleur.py")
+    at.date_input[0].set_value(date(2025, 6, 14)).run()   # samedi
+    assert at.warning and "Pas de production" in at.warning[0].value
+    assert not at.exception

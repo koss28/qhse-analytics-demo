@@ -55,7 +55,9 @@ DATA_FILES = [
 # sont installés au démarrage. Versions : celles de Pyodide pour scipy, pyarrow, PyYAML (on ne
 # choisit pas) ; celle du dépôt (requirements.txt) pour plotly, pur Python, pris sur PyPI.
 BUILTIN_PACKAGES = {"streamlit", "numpy", "pandas"}
-REQUIREMENTS = ["plotly==7.2.0", "scipy", "pyarrow", "pyyaml"]
+# tzdata : la base des fuseaux horaires. Windows et Linux l'ont, Pyodide non : sans elle,
+# « heure de Paris » (qhse.control.to_day, page 15) plante dans le navigateur.
+REQUIREMENTS = ["plotly==7.2.0", "scipy", "pyarrow", "pyyaml", "tzdata"]
 IMPORT_NAMES = {"yaml": "pyyaml"}     # nom à l'import -> nom du paquet, quand ils diffèrent
 # Importés seulement DANS une fonction qu'aucune page n'appelle : pas besoin dans le navigateur.
 NOT_IN_BROWSER = {"matplotlib"}       # qhse.synthesis.render_pdf (ligne de commande, PDF commité)

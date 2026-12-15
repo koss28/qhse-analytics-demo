@@ -1,4 +1,4 @@
-"""Vérification du guide : a-t-il retrouvé les 12 phénomènes cachés dans les données ?
+"""Vérification du guide : a-t-il retrouvé les 13 phénomènes cachés dans les données ?
 
 Deux sources, à ne pas confondre :
   - la CLÉ des réponses (docs/scenarios.md, config/plant.yaml : bloc scenarios) : ce que le
@@ -33,6 +33,7 @@ from qhse.choices import (
     UNMEASURED,
     WEAR_EXCLUDED,
 )
+from qhse.control import after_intervention_nok
 from qhse.data import measurements_with_parts
 from qhse.kpi import running_hours
 from qhse.metrics import (
@@ -72,6 +73,8 @@ KEY = [
      "8, 10", False),
     (11, "Intervention sans consignation : plus d'événements HSE", "× 4", "7", False),
     (12, "Postes sans autocontrôle (M09, M10) : défauts trouvés tard", "× 3", "8, 12", False),
+    (13, "Première pièce après réglage ou réparation : plus souvent NOK", "× 3",
+     "15 (contrôleur)", False),
 ]
 VERDICTS = ("trouvé", "manqué", "fausse alerte", "leurre écarté", "non étudié")
 
@@ -285,8 +288,26 @@ def _check_12(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
                    test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
 
 
+def _check_13(t: dict, m: pd.DataFrame, cfg: dict) -> dict:
+    """Page 15 (contrôleur) : premières pièces NOK après réglage / réparation contre les autres.
+
+    Mêmes groupes que la page : after_intervention_nok, puis « après réparation » et « après
+    réglage » réunis contre « ordinaire », comparaison de deux proportions (chapitre 8).
+    """
+    table = after_intervention_nok(t["control_checks"])
+    after = table.drop(index="ordinaire")[["nok", "checks"]].sum()
+    usual = table.loc["ordinaire"]
+    test = two_proportion_test(int(usual["nok"]), int(usual["checks"]),
+                               int(after["nok"]), int(after["checks"]))
+    return _result("comparaison de deux proportions (premières pièces NOK)",
+                   f"{fr(100 * test['p_b'])} % NOK après intervention contre "
+                   f"{fr(100 * test['p_a'])} %",
+                   test["p_value"] < ALPHA and test["ratio"] > 1, test["p_value"])
+
+
 CHECKS = {1: _check_1, 2: _check_2, 3: _check_3, 4: _check_4, 5: _check_5, 6: _check_6,
-          7: _check_7, 8: _check_8, 9: _check_9, 10: _check_10, 11: _check_11, 12: _check_12}
+          7: _check_7, 8: _check_8, 9: _check_9, 10: _check_10, 11: _check_11, 12: _check_12,
+          13: _check_13}
 
 
 def guide_findings(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFrame:

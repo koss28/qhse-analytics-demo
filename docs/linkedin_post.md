@@ -57,14 +57,14 @@ Chaque chapitre est construit de la même façon :
 📐 la formule, en mots simples ;
 📊 la réponse sur deux ans de données d'une usine de micromécanique entièrement fictive.
 
-Dans ces données, j'ai caché 12 phénomènes, dont un leurre. Le guide en retrouve 10 sur 10
+Dans ces données, j'ai caché 13 phénomènes, dont un leurre. Le guide en retrouve 11 sur 11
 cherchés, et écarte le leurre.
 
 À partir de la semaine prochaine, un chapitre chaque mardi : une question, un chiffre, une leçon.
 
 👉 Le guide : [lien Streamlit]
 👉 Sans serveur (Python dans le navigateur) : [lien GitHub Pages]
-💻 Code et 546 tests : [lien GitHub]
+💻 Code et 581 tests : [lien GitHub]
 
 Contrôleur qualité, ancien responsable sécurité, j'apprends Python en l'appliquant à ce que je
 connais : l'atelier. Vos retours m'intéressent.
@@ -291,7 +291,7 @@ Pendant 12 semaines, un chapitre par mardi. Dernière question : le guide a-t-il
 ce que j'avais caché dans les données ?
 
 La page « Vérification » refait chaque test et le compare à la clé des réponses :
-✅ 10 phénomènes trouvés sur 10 cherchés ;
+✅ 11 phénomènes trouvés sur 11 cherchés ;
 ✅ le leurre écarté : le jour de la semaine n'a aucun effet sur les accidents (p = 0,42), et le
 guide ne prétend pas le contraire ;
 ⬜ 1 phénomène jamais étudié (la fin de mois) : il reste invisible. Ce qu'on ne cherche pas, on
@@ -299,9 +299,14 @@ ne le trouve pas.
 
 Et une synthèse d'une page pour la direction : 5 constats chiffrés, 5 actions.
 
+Bonus, mon métier : un « Tableau du contrôleur qualité production ». Chaque matin, 5 machines
+sur 14 : lesquelles d'abord ? Pesés par les données, les facteurs de risque envoient le
+contrôleur là où se fait 43 % du rebut du jour, contre 36 % au hasard. Et une première pièce
+après réparation est NOK 4 fois plus souvent qu'une première pièce ordinaire.
+
 Prochaine étape : une application QHSE où opérateurs, régleurs, maintenance et contrôle saisissent
 leurs données en moins d'une minute, et où ces mêmes calculs tournent sur des données réelles.
 
-👉 Vérification : [lien] · Synthèse (PDF) : [lien GitHub vers reports/synthese_direction.pdf]
+👉 Vérification : [lien] · Tableau du contrôleur : [lien] · Synthèse (PDF) : [lien GitHub vers reports/synthese_direction.pdf]
 
 #qualité #SPC #HSE #Python #industrie

@@ -17,7 +17,7 @@ def test_verdict_rules():
 
 
 def test_key_matches_scenarios():
-    assert [k[0] for k in KEY] == list(range(1, 13)) == sorted(CHECKS)
+    assert [k[0] for k in KEY] == list(range(1, 14)) == sorted(CHECKS)
     assert [k[0] for k in KEY if k[-1]] == [9]            # un seul leurre : le scénario 9
     assert all(len(k) == 5 for k in KEY)
 
@@ -35,7 +35,7 @@ def findings():
 
 
 def test_guide_findings_on_published_data(findings):
-    assert findings.index.tolist() == list(range(1, 13))
+    assert findings.index.tolist() == list(range(1, 14))
     assert findings.loc[9, "verdict"] == "leurre écarté"   # le leurre n'est pas pris
     assert findings.loc[6, "verdict"] == "non étudié"       # aucun chapitre sur la fin de mois
     others = findings.drop([6, 9])
@@ -50,4 +50,5 @@ def test_guide_findings_match_chapters(findings):
     assert findings.loc[8, "result"].startswith("E031 : 3,0 µm")
     assert findings.loc[10, "result"].startswith("0,075 point")
     assert findings.loc[12, "result"].startswith("8,2 % trouvés tard contre 3,2 %")
+    assert findings.loc[13, "result"] == "10,2 % NOK après intervention contre 2,6 %"
     assert findings.loc[9, "p_value"] >= 0.05
