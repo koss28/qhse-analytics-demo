@@ -2,9 +2,10 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S46**: релиз v1.0, topics на GitHub, закрепить в профиле; GitHub Actions — сборка stlite (`python stlite/build.py`) и публикация на GitHub Pages при push в main; ссылка «sans serveur» в README рядом со Streamlit Cloud. Главы 1–13 + синтез (страница 14) готовы, README FR+EN готов. Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/ (после любого push в main — Reboot app; прямой адрес для проверки: …/~/+/). Остаток S44: скриншоты/GIF (снимает пользователь: docs/img/01_intuition.png, 02_carte_controle.png, 03_msa.png, 04_verification.png, guide.gif) → раскомментировать блок в README. Кандидат на потом: synthesis/verification ссылаются на тексты результатов строками
+- Следующая сессия: **S48** (`lessons_for_app.md`). 15.12.2026: S46 и S47 сделаны локально, ждут «ок»: push → Settings → Pages = GitHub Actions → Reboot app → тег v1.0, release, topics, закрепить (шаги и текст — `docs/release_v1.0.md`); пост LinkedIn — `docs/linkedin_post.md`, публикует пользователь после релиза. Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/ (после любого push в main — Reboot app; прямой адрес для проверки: …/~/+/); без сервера (после push): https://koss28.github.io/qhse-analytics-demo/. Остаток S44: скриншоты/GIF (снимает пользователь) → раскомментировать блок в README
 - Решение 12.12.2026: браузерная версия на stlite (без сервера). S45: перенесена в main — папка `stlite/` (описание `stlite/README.md`, история пилота `docs/stlite_pilot_results.md`); сейчас сайт https://koss28.github.io/stlite-pilot/ ещё собран из ветки exp/stlite-pilot (там же /chapitre08/, исчезнет при автопубликации S46)
 - Блокеры: нет
+- **Ждёт решения (15.12.2026):** роль «contrôleur qualité production» — аккаунт, метрики, база; варианты A/B/C и 3 вопроса — `docs/proposition_controleur_production.md` (`data_model.md` не менялся)
 - Вопрос на S48 (повторяемость): генератор не моделирует разброс прибора (замер = истинный размер + смещение контролёра + округление 0,1 мкм) → %R&R по данным не посчитать; для проекта 2 — повторные замеры (étude R&R) в модели данных?
 - Решение 11.12.2026: сценарий 6 (конец месяца) не изучается в главах; страница 13 показывает «non étudié» как урок
 - Вопрос на S48 (lessons_for_app / модель данных): брак DIAM1 (~0,3 % на капабельных станках) не связан с замерами (~0 ppm вне допуска) — генератор задаёт брак отдельно; объяснимо (наладка, поломка инструмента), но заметно
@@ -139,11 +140,12 @@ qhse-analytics-demo/
 - [~] **S44** README полностью (FR + EN): ссылка на приложение, скриншоты/GIF, запуск за 3 команды. (Текст готов; ждём скриншоты/GIF в docs/img/, затем раскомментировать блок в README.)
 - [x] **S45** Рефакторинг: ruff, тесты на все функции `metrics/spc/costs`, удалить мёртвый код, проверить все главы онлайн.
   + stlite (решение 12.12.2026): перенести `stlite_pilot/` из ветки `exp/stlite-pilot` в main (сборка из main, `dashboard/style.css` уже общий), сверка 15/15 страниц со Streamlit.
-- [ ] **S46** Релиз `v1.0`, topics на GitHub, закрепить в профиле.
+- [~] **S46** Релиз `v1.0`, topics на GitHub, закрепить в профиле.
   + версия stlite на GitHub Pages обновляется автоматически при push в main (GitHub Actions); ссылка «sans serveur» в README рядом со Streamlit Cloud.
+  (15.12.2026: workflow `.github/workflows/stlite-pages.yml`, ссылка в README, текст релиза — готово; push, Pages, тег, topics, закрепление — после «ок».)
 
 ### W14 — финал (вороты G1, ~07.03.2027)
-- [ ] **S47** Пост в LinkedIn (FR): «Guide statistique de l'atelier — interactif», ссылка, 3 находки.
+- [~] **S47** Пост в LinkedIn (FR): «Guide statistique de l'atelier — interactif», ссылка, 3 находки. (Черновик `docs/linkedin_post.md`; публикация — после релиза.)
 - [ ] **S48** `docs/lessons_for_app.md`: что подтвердилось и что поменять в `docs/data_model.md` перед проектом 2.
 
 ## Что дальше
