@@ -1,0 +1,204 @@
+"""Tests du contrôleur qualité production : facteurs de risque (qhse.control) et journal
+(qhse.generate.control_journal)."""
+
+import copy
+import datetime as dt
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from qhse import control
+from qhse.config import load_plant_config
+from qhse.generate.checks import integrity_errors
+from qhse.generate.control_journal import (
+    CHECK_COLUMNS,
+    _operator_report,
+    build_control_journal,
+    choose_machines,
+    daily_scrap_rate,
+)
+from qhse.generate.pipeline import generate_all
+
+
+@pytest.fixture(scope="module")
+def cfg():
+    c = copy.deepcopy(load_plant_config())
+    c["period"]["years"] = 1
+    return c
+
+
+@pytest.fixture(scope="module")
+def tables(cfg):
+    return generate_all(cfg, seed=42)
+
+
+@pytest.fixture(scope="module")
+def risk(tables, cfg):
+    return control.risk_factors(tables, cfg)
+
+
+# --- Outils ---------------------------------------------------------------------------
+
+
+def test_to_day_uses_paris_time():
+    s = pd.Series(pd.to_datetime(["2024-03-04 23:30:00+00:00"])).dt.tz_convert("Europe/Paris")
+    assert control.to_day(s)[0] == pd.Timestamp("2024-03-05")       # 00:30 à Paris
+    assert control.to_day(pd.Series([dt.date(2024, 1, 2)]))[0] == pd.Timestamp("2024-01-02")
+
+
+def _mini_tables():
+    """Deux postes, deux jours, une pièce critique ; défauts tardifs sur P2 seulement."""
+    reports = pd.DataFrame({
+        "report_id": [1, 2, 3, 4, 5],
+        "date": [dt.date(2024, 1, 2)] * 3 + [dt.date(2024, 1, 3)] * 2,
+        "shift": ["matin", "matin", "journee", "matin", "journee"],
+        "workstation_id": ["M01", "M02", "C02", "M01", "C02"],
+        "part_ref": ["P1", "P2", "P1", "P1", "P1"],
+        "qty_produced": [1000, 1000, 500, 1000, 500],
+    })
+    defects = pd.DataFrame({
+        "report_id": [3, 5, 1],
+        "defect_code": ["BAV", "BAV", "RAY"],
+        "origin_workstation_id": ["M02", "M02", "M01"],
+        "detection_stage": ["controle_final", "client", "au_poste"],
+        "qty": [4, 2, 7],
+    })
+    parts = pd.DataFrame({
+        "part_ref": ["P1", "P2", "P3"],
+        "d1_tol_low": [-0.005, -0.010, -0.004], "d1_tol_high": [0.005, 0.010, 0.004],
+        "unit_cost_eur": [1.0, 3.0, 0.5], "client_critical": [True, True, False],
+    })
+    return {"shift_reports": reports, "defect_counts": defects, "parts": parts}
+
+
+def test_late_defects_attached_to_origin_part():
+    late = control.late_defects_by_part(_mini_tables())
+    # 2 défauts tardifs ; M02 faisait P2 le 2/01 (et le 3/01 : dernier jour connu)
+    assert len(late) == 2 and set(late["part_ref"]) == {"P2"}
+    assert late["qty"].sum() == 6
+
+
+def test_often_rejected_by_month_ranks_late_ppm(cfg):
+    t = _mini_tables()
+    t["shift_reports"] = pd.concat([t["shift_reports"], t["shift_reports"].assign(
+        report_id=lambda r: r["report_id"] + 10,
+        date=lambda r: [d.replace(month=2) for d in r["date"]])])
+    rejected = control.often_rejected_by_month(t, cfg)
+    assert rejected["month"].min() == pd.Timestamp("2024-02-01")   # janvier : pas d'historique
+    assert list(rejected["part_ref"]) == ["P2"]
+
+
+def test_red_list_needs_two_criteria(cfg):
+    t = _mini_tables()
+    red = control.red_list(t, cfg)
+    # P1 : tolérance serrée + critique -> liste ; P2 : critique seulement ; P3 : serrée seulement
+    assert list(red["part_ref"]) == ["P1"]
+    assert red["added_on"].iloc[0] == pd.Timestamp("2024-01-01")
+    assert pd.isna(red["removed_on"].iloc[0])
+    assert "critique client" in red["reason"].iloc[0]
+
+
+def test_on_red_list_respects_dates():
+    red = pd.DataFrame({"part_ref": ["P1"], "added_on": [pd.Timestamp("2024-02-01")],
+                        "removed_on": [pd.Timestamp("2024-03-01")]})
+    parts = pd.Series(["P1", "P1", "P1", "P2"])
+    days = pd.Series(pd.to_datetime(["2024-01-31", "2024-02-15", "2024-03-01", "2024-02-15"]))
+    assert list(control.on_red_list(red, parts, days)) == [False, True, False, False]
+
+
+# --- Facteurs de risque sur une année générée -------------------------------------------
+
+
+def test_risk_factors_one_row_per_post_day(risk, cfg, tables):
+    assert not risk.duplicated(["date", "workstation_id"]).any()
+    ws = tables["workstations"].set_index("workstation_id")["ws_type"]
+    assert set(risk["workstation_id"].map(ws)) <= set(cfg["control"]["workstation_types"])
+    assert (risk["n_factors"] == risk[control.FACTORS].sum(axis=1)).all()
+
+
+def test_risk_factors_part_flags_follow_parts(risk, tables):
+    parts = tables["parts"].set_index("part_ref")
+    critical = risk["part_ref"].map(parts["client_critical"]).astype(bool)
+    assert (risk["client_critical"] == critical).all()
+    assert risk.loc[risk["part_ref"] == "GO-2010", "tight_tolerance"].all()   # ± 5 µm
+
+
+def test_after_repair_after_m07_breakdown(risk):
+    # Casse de broche de M07 le 2024-05-15 (scénario 1) : le lendemain, « après réparation »
+    row = risk[(risk["workstation_id"] == "M07") & (risk["date"] == pd.Timestamp("2024-05-16"))]
+    assert row["after_repair"].item() and pd.notna(row["linked_maintenance_id"].item())
+    assert (risk["after_repair"] == risk["linked_maintenance_id"].notna()).all()
+
+
+def test_new_operator_flags_e041_only_in_first_months(risk):
+    flagged = risk[risk["new_operator"]]
+    assert set(flagged["workstation_id"]) == {"M07"}           # E041 (intérimaire) sur M07
+    assert flagged["date"].min() >= pd.Timestamp("2024-09-02")
+    assert flagged["date"].max() < pd.Timestamp("2024-12-01")     # intérim : 90 jours
+
+
+def test_factor_shares_and_daily_counts(risk):
+    shares = control.factor_shares(risk)
+    assert list(shares.index) == control.FACTORS and shares.between(0, 1).all()
+    counts = control.daily_counts(risk, 2)
+    assert counts.index.is_unique and (counts <= 14).all()        # 14 machines suivies
+    assert control.daily_counts(risk, 3).sum() < counts.sum()
+
+
+# --- Journal -------------------------------------------------------------------------
+
+
+def test_choose_machines_most_factors_first():
+    day = pd.DataFrame({"workstation_id": list("ABCD"), "n_factors": [1, 3, 3, 0]})
+    chosen = choose_machines(day, 2, np.random.default_rng(0))
+    assert set(chosen["workstation_id"]) == {"B", "C"}
+    assert len(choose_machines(day, 10, np.random.default_rng(0))) == 4
+
+
+def test_operator_report_by_time_of_day():
+    rows = [{"shift": "matin", "employee_id": "E1"}, {"shift": "apres_midi", "employee_id": "E2"}]
+    assert _operator_report(rows, 9 * 60, 13 * 60)["employee_id"] == "E1"
+    assert _operator_report(rows, 14 * 60, 13 * 60)["employee_id"] == "E2"
+    assert _operator_report(rows[:1], 14 * 60, 13 * 60)["employee_id"] == "E1"  # seule équipe
+    assert _operator_report(None, 9 * 60, 13 * 60) is None
+
+
+def test_daily_scrap_rate():
+    rate = daily_scrap_rate(_mini_tables())
+    assert rate[(pd.Timestamp("2024-01-02"), "M01")] == pytest.approx(7 / 1000)
+    assert rate[(pd.Timestamp("2024-01-03"), "M01")] == 0
+
+
+def test_journal_tables_consistent(tables, cfg):
+    checks = tables["control_checks"]
+    assert list(checks.columns) == CHECK_COLUMNS
+    assert checks["check_id"].is_monotonic_increasing
+    assert checks["checked_at"].is_monotonic_increasing
+    assert set(checks["controller_id"]) == {cfg["control"]["controller_id"]}
+    assert integrity_errors(tables, cfg) == []
+    audits = checks["check_type"] == "audit_poste"
+    assert checks.loc[~audits, "operator_records"].isna().all()
+    assert set(tables["audit_remeasures"]["check_id"]) <= set(checks.loc[audits, "check_id"])
+    hours = checks["checked_at"].dt.hour
+    assert hours.between(8, 16).all()
+
+
+def test_journal_scenario_13_effect(tables, cfg):
+    def first_piece_nok(journal):
+        first = journal["control_checks"].query("check_type == 'premiere_piece'")
+        after = first["after_setup"] | first["after_repair"]
+        nok = first["nonconforming_qty"] > 0
+        return nok[after].mean(), nok[~after].mean()
+
+    with_effect = first_piece_nok(tables)
+    without = first_piece_nok(build_control_journal(cfg, tables, np.random.default_rng(1), 1.0))
+    assert with_effect[0] > 2 * with_effect[1]          # × 3 dans la configuration
+    assert without[0] < 2 * without[1]
+
+
+def test_journal_same_seed_same_rows(tables, cfg):
+    a = build_control_journal(cfg, tables, np.random.default_rng(5), 3.0)
+    b = build_control_journal(cfg, tables, np.random.default_rng(5), 3.0)
+    for name in a:
+        pd.testing.assert_frame_equal(a[name], b[name])

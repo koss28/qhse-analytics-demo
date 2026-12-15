@@ -150,7 +150,7 @@ qhse-analytics-demo/
 
 ### W15 — роль «contrôleur qualité production» (вариант B, решение 15.12.2026)
 Спецификация: `docs/data_model.md` (П2) и `docs/proposition_controleur_production.md`.
-- [ ] **S49** Генератор: `employees.contract`, `parts.client_critical` / `drawing_rev_date`, `shift_reports.order_ref`, `red_list`, сотрудник C03 (`controleur_production`, journee), `control_checks` + `audit_remeasures` + `hold_decisions` (C03 выбирает станки по риску), `corrective_actions` с `done_at`; закономерность 13 «после ремонта / наладки NOK чаще»; параметры в `plant.yaml`; checks, parquet, data_dictionary, тесты.
+- [x] **S49** Генератор: `employees.contract`, `parts.client_critical` / `drawing_rev_date`, `shift_reports.order_ref`, `red_list`, сотрудник C03 (`controleur_production`, journee), `control_checks` + `audit_remeasures` + `hold_decisions` (C03 выбирает станки по риску), `corrective_actions` с `done_at`; закономерность 13 «после ремонта / наладки NOK чаще»; параметры в `plant.yaml`; checks, parquet, data_dictionary, тесты.
 - [ ] **S50** `src/qhse/control.py`: факторы риска пост × день, веса по данным (насколько фактор повышает брак), `risk_of_the_day` → топ-5; тесты; сравнение с правилом «≥ 2 фактора».
 - [ ] **S51** `control.py`: 6 KPI плана (rebuts € и PPM скользящие 3 мес., lots > 10 % NC, NOK у станка, NOK после наладки / ремонта, аудиты поста, действия в срок) + тесты.
 - [ ] **S52** Страница 15 «Tableau du contrôleur» (риск дня, KPI недели) + проверка закономерности 13 на странице 13 + stlite + README.

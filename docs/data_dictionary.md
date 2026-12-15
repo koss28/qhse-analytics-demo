@@ -1,11 +1,11 @@
 # Dictionnaire des données — MicroMéca Demo
 
-Données **entièrement fictives** d'un atelier de micromécanique : 22 postes, 41 personnes,
+Données **entièrement fictives** d'un atelier de micromécanique : 22 postes, 42 personnes,
 2 ans (2024-01-02 → 2025-12-31), jours ouvrés français. Aucune donnée réelle d'usine.
 
 Ce document décrit ce que contient chaque table et comment la lire sans se tromper.
 La conception (formulaires, rôles, paramètres du générateur) est dans
-[data_model.md](data_model.md) ; les phénomènes cachés dans les données (12 scénarios), dans
+[data_model.md](data_model.md) ; les phénomènes cachés dans les données (13 scénarios), dans
 [scenarios.md](scenarios.md) — **à ne lire qu'après avoir cherché soi-même**.
 
 ## Obtenir les données
@@ -51,6 +51,13 @@ erDiagram
     employees ||--o{ maintenance_events : technicien
     workstations ||--o{ safety_events : lieu
     maintenance_events ||--o{ safety_events : "lié à (±24 h)"
+    parts ||--o{ red_list : "liste rouge"
+    workstations ||--o{ control_checks : "poste contrôlé"
+    employees ||--o{ control_checks : "contrôleur, opérateur"
+    maintenance_events ||--o{ control_checks : "après réparation"
+    control_checks ||--o{ audit_remeasures : "remesures d'audit"
+    control_checks ||--o| hold_decisions : "pièces isolées"
+    control_checks ||--o{ corrective_actions : "action à suivre"
 ```
 
 Les trois clés communes pour croiser qualité, maintenance et sécurité : **poste**
@@ -84,15 +91,16 @@ Une ligne = un poste de travail (22). Clé : `workstation_id`.
 | `risk_assessment_date` | TEXT | date | Dernière révision de l'évaluation des risques (DUERP). |
 
 ### `employees`
-Une ligne = une personne (41), codes seulement, aucun nom. Clé : `employee_id`.
+Une ligne = une personne (42), codes seulement, aucun nom. Clé : `employee_id`.
 
 | Colonne | Type | Valeurs / unité | Description |
 | --- | --- | --- | --- |
-| `employee_id` | TEXT | E001 … E041 | Identifiant. |
-| `role` | TEXT | operateur, controleur, maintenance, hse, direction, admin | Fonction. |
+| `employee_id` | TEXT | E001 … E042 | Identifiant. |
+| `role` | TEXT | operateur, controleur, controleur_production, maintenance, hse, direction, admin | Fonction. `controleur_production` (E042) : contrôle aux machines, tient le journal de contrôle, pas de « Fin de poste ». |
 | `team` | TEXT | matin, apres_midi, journee | Équipe : donne le `shift` de ses rapports. |
 | `default_workstation_id` | TEXT | → `workstations`, vide possible | Poste habituel (vide pour direction, HSE, maintenance). |
 | `hire_date` | TEXT | date | Embauche. Une seule personne arrive pendant la période (E041). |
+| `contract` | TEXT | cdi, cdd, interim | Contrat. E041 est intérimaire (facteur de risque « nouvel opérateur » ses 3 premiers mois). |
 
 ### `parts`
 Une ligne = une référence de pièce (8). Clé : `part_ref`.
@@ -108,6 +116,8 @@ Une ligne = une référence de pièce (8). Clé : `part_ref`.
 | `d2_tol_low` | REAL | mm, relatif | Comme d1. |
 | `d2_tol_high` | REAL | mm, relatif | Comme d1. |
 | `unit_cost_eur` | REAL | € | Coût d'une pièce, base du coût de non-qualité. |
+| `client_critical` | INTEGER | 0/1 | Caractéristique critique pour le client (GO-2010, PI-5012, AR-6025). |
+| `drawing_rev_date` | TEXT | date, vide si aucune | Dernière révision du plan pendant la période (facteur « relance après modification de plan »). |
 
 ### `defect_types`
 Une ligne = un code de défaut (8). Clé : `code`.
@@ -134,6 +144,7 @@ C'est la table centrale : défauts, entretien et mesures s'y rattachent.
 | `employee_id` | TEXT | → `employees` | Auteur (opérateur ou contrôleur). |
 | `workstation_id` | TEXT | → `workstations` | Poste tenu. |
 | `part_ref` | TEXT | → `parts` | Pièce produite (ou contrôlée) pendant l'équipe. |
+| `order_ref` | TEXT | OF-00001 … ; vide aux postes C | Ordre de fabrication (lot) : suite d'équipes d'un poste sur la même pièce ; un changement de série ouvre un nouveau lot. |
 | `qty_produced` | INTEGER | pièces | Pièces sorties du poste ; aux postes C : pièces **contrôlées**. |
 | `downtime_min` | INTEGER | minutes | Arrêt total de l'équipe, pannes comprises. |
 | `comment` | TEXT | vide | Prévu dans le formulaire, non généré. |
@@ -250,6 +261,95 @@ Une ligne = **un événement santé-sécurité déclaré**. Clé : `event_id`.
 À savoir : environ 100 événements par an — petits nombres, donc grandes fluctuations au hasard.
 Un écart entre deux mois ou deux postes n'est une tendance qu'après un test statistique.
 
+## Journal du contrôleur qualité production
+
+Le contrôleur qualité production (E042, équipe journée) choisit chaque matin les 5 machines
+qui cumulent le plus de facteurs de risque (tolérance serrée, critique client, pièce souvent
+rejetée, réglage, réparation, nouvel opérateur, relance après modification de plan, pièce
+chère : `qhse.control.risk_factors`) et les contrôle : première pièce, recontrôle 1 à 2 h plus
+tard ; l'après-midi, un audit de poste et un sondage. Ces tables n'existent que dans ce journal :
+aucune autre table n'en dépend.
+
+### `red_list`
+Une ligne = **une période sur la liste rouge** d'une pièce. Clé : (`part_ref`, `added_on`).
+
+| Colonne | Type | Valeurs / unité | Description |
+| --- | --- | --- | --- |
+| `part_ref` | TEXT | → `parts` | Pièce. |
+| `added_on` | TEXT | date (1er du mois) | Entrée : la pièce cumule au moins 2 critères sur 3 (tolérance serrée, critique client, souvent rejetée au contrôle final). Réévaluée chaque mois. |
+| `removed_on` | TEXT | date, vide si toujours sur la liste | Sortie. |
+| `reason` | TEXT | texte | Critères remplis à l'entrée. |
+| `added_by` | TEXT | → `employees` | Le contrôleur (E042). |
+
+### `control_checks`
+Une ligne = **un contrôle** (aussi quand tout est conforme). Clé : `check_id`.
+
+| Colonne | Type | Valeurs / unité | Description |
+| --- | --- | --- | --- |
+| `check_id` | INTEGER | 1 … | Identifiant, dans l'ordre chronologique. |
+| `checked_at` | TEXT | date-heure | Moment du contrôle (08:20–16:30). |
+| `shift` | TEXT | journee | Équipe du contrôleur. |
+| `controller_id` | TEXT | → `employees` | E042. |
+| `check_type` | TEXT | premiere_piece, recontrole, audit_poste, avant_operation_irreversible, sondage | Nature du contrôle. |
+| `workstation_id` | TEXT | → `workstations` | Machine contrôlée (machines et rectifieuses). |
+| `operator_id` | TEXT | → `employees` | Opérateur présent à l'heure du contrôle (rapport « Fin de poste » de son équipe). |
+| `part_ref` | TEXT | → `parts` | Pièce en cours. |
+| `order_ref` | TEXT | OF-… | Lot en cours (`shift_reports.order_ref`). |
+| `after_setup` | INTEGER | 0/1 | Réglage ou changement de série ce jour-là sur le poste. |
+| `after_repair` | INTEGER | 0/1 | Réparation ou préventif terminés la veille ou le jour même. |
+| `new_operator` | INTEGER | 0/1 | Nouvel opérateur (< 4 semaines), intérimaire (< 3 mois) ou remplaçant. |
+| `red_list` | INTEGER | 0/1 | Pièce sur la liste rouge ce jour-là. |
+| `pieces_checked` | INTEGER | pièces | Pièces contrôlées. |
+| `measures_count` | INTEGER | mesures | Pièces × 2 cotes (Ø1, Ø2). |
+| `nonconforming_qty` | INTEGER | pièces | Pièces NOK parmi les contrôlées. |
+| `quarantined_qty` | INTEGER | pièces | Pièces isolées « en attente de décision » (production depuis le dernier contrôle bon), 0 si tout est OK. |
+| `control_plan_status` | TEXT | ok, caracteristique_absente, frequence_insuffisante ; vide hors audit | Gamme de contrôle du poste (audit seulement). M09/M10, sans autocontrôle des cotes : `caracteristique_absente`. |
+| `instrument_status` | TEXT | ok, absent, inadapte, defectueux ; vide hors audit | Instrument du poste (audit seulement). |
+| `operator_records` | TEXT | conformes, ecart_remesure, frequence_non_respectee, non_renseignes ; vide hors audit | Enregistrements de l'opérateur comparés aux remesures (`audit_remeasures`). |
+| `finding` | TEXT | phrase courte, vide si rien | Constat. |
+| `linked_maintenance_id` | INTEGER | → `maintenance_events`, vide possible | Réparation prise en compte dans `after_repair`. |
+
+À savoir : un NOK de première pièce après réglage ou réparation est corrigé par le régleur
+avant la série ; il n'apparaît pas dans `defect_counts`.
+
+### `audit_remeasures`
+Une ligne = **une cote remesurée** lors d'un audit de poste. Pas de clé (plusieurs par audit).
+
+| Colonne | Type | Valeurs / unité | Description |
+| --- | --- | --- | --- |
+| `check_id` | INTEGER | → `control_checks` | Audit. |
+| `characteristic` | TEXT | d1, d2 | Cote remesurée. |
+| `operator_value` | REAL | mm | Valeur notée par l'opérateur (autocontrôle de l'équipe). |
+| `controller_value` | REAL | mm | Remesure du contrôleur, même pièce. |
+
+À savoir : deux personnes mesurent la même pièce — base d'une étude de répétabilité (R&R).
+
+### `hold_decisions`
+Une ligne = **la décision sur des pièces isolées**. Une par contrôle avec `quarantined_qty` > 0.
+
+| Colonne | Type | Valeurs / unité | Description |
+| --- | --- | --- | --- |
+| `check_id` | INTEGER | → `control_checks` | Contrôle qui a isolé les pièces. |
+| `qty` | INTEGER | pièces | Pièces concernées. |
+| `decision` | TEXT | conforme, rebut, retouche, derogation | Décision. |
+| `decided_at` | TEXT | date-heure | Créneau 14:45–15:15, le jour même ou le lendemain. |
+| `decided_by` | TEXT | → `employees` | Le contrôleur ; la dérogation : le responsable qualité (E006). |
+
+### `corrective_actions`
+Une ligne = **une action corrective**. Clé : `action_id`. Ici, seulement les actions issues
+du journal (NOK, écart d'audit, gamme, instrument) ; le projet 2 y ajoutera les autres sources.
+
+| Colonne | Type | Valeurs / unité | Description |
+| --- | --- | --- | --- |
+| `action_id` | INTEGER | 1 … | Identifiant. |
+| `source_type` | TEXT | control_check | Table d'origine. |
+| `source_id` | INTEGER | → `control_checks.check_id` | Ligne d'origine. |
+| `description` | TEXT | phrase courte | Quoi faire. |
+| `owner_id` | TEXT | → `employees` | Responsable : responsable de zone, ou technicien de la réparation pour un NOK après réparation. |
+| `due_date` | TEXT | date | Échéance : 14 jours après le contrôle. |
+| `status` | TEXT | a_faire, en_cours, fait, verifie | Statut au 31/12/2025. |
+| `done_at` | TEXT | date, vide si pas encore faite | Réalisation. « Dans les délais » : `done_at` ≤ `due_date`. |
+
 ---
 
 ## Profil des données publiées
@@ -264,7 +364,7 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | --- | ---: |
 | `zones` | 5 |
 | `workstations` | 22 |
-| `employees` | 41 |
+| `employees` | 42 |
 | `parts` | 8 |
 | `defect_types` | 8 |
 | `shift_reports` | 18192 |
@@ -273,6 +373,11 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | `defect_counts` | 61032 |
 | `measurements` | 65070 |
 | `safety_events` | 199 |
+| `red_list` | 8 |
+| `control_checks` | 5840 |
+| `audit_remeasures` | 1049 |
+| `hold_decisions` | 435 |
+| `corrective_actions` | 596 |
 
 #### zones — 5 lignes
 
@@ -295,15 +400,16 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | commissioning_year | 0 | 14 | 1998 … 2022 |
 | risk_assessment_date | 0 | 10 | 2023-11-20 (14 %), 2022-06-14 (14 %), 2024-02-12 (14 %), … |
 
-#### employees — 41 lignes
+#### employees — 42 lignes
 
 | Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
 | --- | ---: | ---: | --- |
-| employee_id | 0 | 41 | E001 … E041 |
-| role | 0 | 5 | operateur (66 %), direction (12 %), controleur (10 %), … |
-| team | 0 | 3 | journee (34 %), apres_midi (34 %), matin (32 %) |
-| default_workstation_id | 24,4 | 22 | A01 … S01 |
-| hire_date | 0 | 41 | 2005-04-11 … 2024-09-02 |
+| employee_id | 0 | 42 | E001 … E042 |
+| role | 0 | 6 | operateur (64 %), direction (12 %), controleur (10 %), … |
+| team | 0 | 3 | journee (36 %), apres_midi (33 %), matin (31 %) |
+| default_workstation_id | 26,2 | 22 | A01 … S01 |
+| hire_date | 0 | 42 | 2005-04-11 … 2024-09-02 |
+| contract | 0 | 2 | cdi (98 %), interim (2 %) |
 
 #### parts — 8 lignes
 
@@ -318,6 +424,8 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | d2_tol_low | 0 | 5 | -0,01 … 0 |
 | d2_tol_high | 0 | 4 | 0,005 … 0,01 |
 | unit_cost_eur | 0 | 8 | 0,35 … 3,9 |
+| client_critical | 0 | 2 | 0 … 1 |
+| drawing_rev_date | 62,5 | 3 | 2024-06-03 … 2025-03-10 |
 
 #### defect_types — 8 lignes
 
@@ -337,6 +445,7 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | employee_id | 0 | 31 | E006 … E041 |
 | workstation_id | 0 | 22 | A01 … S01 |
 | part_ref | 0 | 8 | AX-1065 (17 %), AX-1042 (17 %), GO-2010 (13 %), … |
+| order_ref | 10,5 | 837 | OF-00001 … OF-00837 |
 | qty_produced | 0 | 2240 | 0 … 3524 |
 | downtime_min | 0 | 281 | 0 … 420 |
 | comment | 100 | 0 | — |
@@ -410,5 +519,74 @@ minimum et le maximum (ordre alphabétique pour les textes : première et derni�
 | immediate_actions | 0 | 5 | Soins à l'infirmerie (30 %), Analyse flash avec l'équipe (30 %), Zone balisée, chef d'atelier prévenu (21 %), … |
 | witnesses | 100 | 0 | — |
 | root_cause_analysis | 94,5 | 1 | Arbre des causes réalisé (100 %) |
+
+#### red_list — 8 lignes
+
+| Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
+| --- | ---: | ---: | --- |
+| part_ref | 0 | 4 | PI-5012 (50 %), BA-7040 (25 %), GO-2010 (12 %), … |
+| added_on | 0 | 7 | 2024-01-01 (25 %), 2024-02-01 (12 %), 2024-08-01 (12 %), … |
+| removed_on | 37,5 | 5 | 2024-03-01 … 2025-09-01 |
+| reason | 0 | 3 | critique client, souvent rejetée au contrôle final (50 %), tolérance serrée, critique client (25 %), tolérance serrée, souvent rejetée au contrôle final (25 %) |
+| added_by | 0 | 1 | E042 (100 %) |
+
+#### control_checks — 5840 lignes
+
+| Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
+| --- | ---: | ---: | --- |
+| check_id | 0 | 5840 | 1 … 5840 |
+| checked_at | 0 | 5795 | 2024-01-03 08:29:00+01:00 … 2025-12-31 14:03:00+01:00 |
+| shift | 0 | 1 | journee (100 %) |
+| controller_id | 0 | 1 | E042 (100 %) |
+| check_type | 0 | 5 | premiere_piece (41 %), recontrole (41 %), audit_poste (8 %), … |
+| workstation_id | 0 | 14 | M01 … R02 |
+| operator_id | 0 | 21 | E008 … E041 |
+| part_ref | 0 | 8 | AR-6025 (24 %), AX-1065 (21 %), GO-2010 (21 %), … |
+| order_ref | 0 | 586 | OF-00001 … OF-00836 |
+| after_setup | 0 | 2 | 0 … 1 |
+| after_repair | 0 | 2 | 0 … 1 |
+| new_operator | 0 | 2 | 0 … 1 |
+| red_list | 0 | 2 | 0 … 1 |
+| pieces_checked | 0 | 10 | 1 … 10 |
+| measures_count | 0 | 10 | 2 … 20 |
+| nonconforming_qty | 0 | 3 | 0 … 2 |
+| quarantined_qty | 0 | 196 | 0 … 392 |
+| control_plan_status | 91,7 | 3 | ok (84 %), caracteristique_absente (12 %), frequence_insuffisante (4 %) |
+| instrument_status | 91,7 | 4 | ok (95 %), defectueux (3 %), inadapte (1 %), … |
+| operator_records | 91,7 | 4 | conformes (68 %), ecart_remesure (12 %), non_renseignes (12 %), … |
+| finding | 89,8 | 70 | 1 pièce(s) nok sur 1, lot isolé … Remesure ≠ enregistrement de l'opérateur (7.7 µm) |
+| linked_maintenance_id | 64 | 742 | 1 … 1230 |
+
+#### audit_remeasures — 1049 lignes
+
+| Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
+| --- | ---: | ---: | --- |
+| check_id | 0 | 423 | 11 … 5839 |
+| characteristic | 0 | 2 | d1 (51 %), d2 (49 %) |
+| operator_value | 0 | 568 | 1,1969 … 6,0095 |
+| controller_value | 0 | 584 | 1,197 … 6,0102 |
+
+#### hold_decisions — 435 lignes
+
+| Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
+| --- | ---: | ---: | --- |
+| check_id | 0 | 435 | 19 … 5827 |
+| qty | 0 | 195 | 1 … 392 |
+| decision | 0 | 4 | conforme (42 %), rebut (34 %), retouche (19 %), … |
+| decided_at | 0 | 425 | 2024-01-04 14:56:00+01:00 … 2025-12-30 14:51:00+01:00 |
+| decided_by | 0 | 2 | E042 (95 %), E006 (5 %) |
+
+#### corrective_actions — 596 lignes
+
+| Colonne | % vide | Valeurs différentes | Étendue ou valeurs fréquentes |
+| --- | ---: | ---: | --- |
+| action_id | 0 | 596 | 1 … 596 |
+| source_type | 0 | 1 | control_check (100 %) |
+| source_id | 0 | 596 | 19 … 5827 |
+| description | 0 | 60 | M01 : Analyser la cause du NOK et corriger le réglage … R02 : Revoir le réglage après réparation et la première pièce |
+| owner_id | 0 | 7 | E003 (33 %), E002 (27 %), E019 (11 %), … |
+| due_date | 0 | 356 | 2024-01-18 … 2026-01-13 |
+| status | 0 | 4 | verifie (98 %), fait (1 %), a_faire (1 %), … |
+| done_at | 1,3 | 396 | 2024-01-11 … 2025-12-31 |
 
 <!-- profil:fin -->

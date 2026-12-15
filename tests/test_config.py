@@ -78,7 +78,8 @@ def test_enums(cfg):
         "polissage", "sablage", "gravage", "assemblage", "contrôle",
     }
     schedules = {"2x8", "journee"}
-    roles = {"operateur", "controleur", "maintenance", "hse", "direction", "admin"}
+    roles = {"operateur", "controleur", "controleur_production", "maintenance", "hse",
+             "direction", "admin"}
     teams = set(cfg["shifts"]["active"])
     categories = {"DIAM", "DIM", "ASP"}
 

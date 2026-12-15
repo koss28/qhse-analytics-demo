@@ -39,9 +39,12 @@ PARQUET_OPTIONS = {"engine": "pyarrow", "compression": "zstd", "compression_leve
 TIMEZONE = "Europe/Paris"
 
 # Colonnes à convertir, par nom (un même nom a le même sens dans toutes les tables)
-DATETIME_COLUMNS = ["start_at", "end_at", "occurred_at", "measured_at"]
-DATE_COLUMNS = ["date", "hire_date", "risk_assessment_date"]
-BOOL_COLUMNS = ["machine_stopped", "lockout_done", "first_piece_check_required"]
+DATETIME_COLUMNS = ["start_at", "end_at", "occurred_at", "measured_at", "checked_at",
+                    "decided_at"]
+DATE_COLUMNS = ["date", "hire_date", "risk_assessment_date", "drawing_rev_date", "added_on",
+                "removed_on", "due_date", "done_at"]
+BOOL_COLUMNS = ["machine_stopped", "lockout_done", "first_piece_check_required",
+                "client_critical", "after_setup", "after_repair", "new_operator", "red_list"]
 NULLABLE_INT_COLUMNS = ["days_lost", "linked_maintenance_id"]
 
 
@@ -171,7 +174,7 @@ def export_app_tables(
 
 
 def read_app_tables(app_dir: Path | str = APP_DIR) -> dict[str, pd.DataFrame]:
-    """Lit les 11 tables parquet de data/app (sans Streamlit : réutilisable partout).
+    """Lit les 16 tables parquet de data/app (sans Streamlit : réutilisable partout).
 
     Entrée : dossier des fichiers parquet.
     Sortie : {table: DataFrame}, dans l'ordre de chargement, types conservés.

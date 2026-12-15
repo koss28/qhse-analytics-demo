@@ -15,7 +15,7 @@ def test_parse_args_defaults():
 def test_main_writes_all_csv(tmp_path, capsys):
     main(["--seed", "3", "--years", "1", "--output", str(tmp_path), "--no-scenarios"])
     names = sorted(p.stem for p in tmp_path.glob("*.csv"))
-    assert len(names) == 11 and "safety_events" in names
+    assert len(names) == 16 and "safety_events" in names and "control_checks" in names
     reports = pd.read_csv(tmp_path / "shift_reports.csv")
     assert pd.to_datetime(reports["date"]).max() < pd.Timestamp("2025-01-01")  # 1 an
     out = capsys.readouterr().out

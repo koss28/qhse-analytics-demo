@@ -14,7 +14,7 @@ from qhse.generate.calendar import working_days
 # « photo » n'est pas générée (fichier joint, utile seulement dans le projet 2).
 SHIFT_REPORT_COLUMNS = [
     "report_id", "date", "shift", "employee_id", "workstation_id",
-    "part_ref", "qty_produced", "downtime_min", "comment",
+    "part_ref", "order_ref", "qty_produced", "downtime_min", "comment",
 ]
 
 # Seules ces personnes remplissent un « Fin de poste »
@@ -179,6 +179,41 @@ def simulate_output(
     return qty, downtime
 
 
+def order_refs(reports: pd.DataFrame, ws_types: pd.Series) -> pd.Series:
+    """Numéro d'ordre de fabrication (OF / lot) de chaque rapport, sans tirage aléatoire.
+
+    Règles :
+        A. un lot = une suite de rapports CONSÉCUTIFS d'un même poste avec la même pièce :
+           un changement de série ouvre un nouveau lot (c'est le sens de « changement_serie ») ;
+        B. les lots sont numérotés dans l'ordre où ils commencent (date, équipe, poste) :
+           OF-00001, OF-00002… ;
+        C. postes de contrôle (ws_type « controle ») : pas de lot (None), ils contrôlent les
+           lots des autres postes.
+    Pas de hasard : ajouter cette colonne ne change aucune autre donnée générée.
+
+    Entrée :
+        reports : rapports triés dans l'ordre chronologique (date, équipe, poste), avec
+                  workstation_id et part_ref ;
+        ws_types : type de poste de chaque rapport (même index).
+    Sortie : Series de textes (ou None), même index.
+    Exemple : M01 fait AX-1042, AX-1042, GO-2010 -> OF-00001, OF-00001, OF-00007 (si 5 autres
+              lots ont commencé entre-temps).
+    """
+    production = ws_types != "controle"
+    rows = reports[production]
+    # A. nouveau lot quand la pièce change par rapport au rapport précédent du même poste
+    previous = rows.groupby("workstation_id")["part_ref"].shift()
+    new_lot = rows["part_ref"] != previous
+    lot_key = new_lot.groupby(rows["workstation_id"]).cumsum()       # 1, 1, 2… par poste
+    # B. numéro global : rang du premier rapport de chaque lot (ordre chronologique)
+    first_row = pd.Series(rows.index, index=rows.index).groupby(
+        [rows["workstation_id"], lot_key]).transform("min")
+    number = first_row.rank(method="dense").astype(int)
+    out = pd.Series(None, index=reports.index, dtype=object)
+    out[production] = [f"OF-{n:05d}" for n in number]                   # C. contrôle : None
+    return out
+
+
 def build_shift_reports(cfg: dict, seed: int = 42) -> pd.DataFrame:
     """Assemble la table shift_reports complète.
 
@@ -218,6 +253,7 @@ def build_shift_reports(cfg: dict, seed: int = 42) -> pd.DataFrame:
         df.loc[idx, "part_ref"] = part_sequence(len(idx), parts, prod["part_change_prob"], rng)
 
     df["qty_produced"], df["downtime_min"] = simulate_output(df["ws_type"], prod, rng)
+    df["order_ref"] = order_refs(df, df["ws_type"])  # après les tirages : ne les change pas
 
     df["report_id"] = np.arange(1, len(df) + 1)
     df["comment"] = ""  # texte libre facultatif : vide dans les données de base

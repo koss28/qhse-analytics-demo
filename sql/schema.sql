@@ -33,11 +33,13 @@ CREATE TABLE workstations (
 
 CREATE TABLE employees (
     employee_id             TEXT PRIMARY KEY,
-    role                    TEXT NOT NULL CHECK (role IN ('operateur', 'controleur', 'maintenance',
-                                'hse', 'direction', 'admin')),
+    role                    TEXT NOT NULL CHECK (role IN ('operateur', 'controleur',
+                                'controleur_production', 'maintenance', 'hse', 'direction',
+                                'admin')),
     team                    TEXT NOT NULL CHECK (team IN ('matin', 'apres_midi', 'journee', 'nuit')),
     default_workstation_id  TEXT REFERENCES workstations (workstation_id),
-    hire_date               TEXT NOT NULL
+    hire_date               TEXT NOT NULL,
+    contract                TEXT NOT NULL CHECK (contract IN ('cdi', 'cdd', 'interim'))
 );
 
 CREATE TABLE parts (
@@ -49,7 +51,9 @@ CREATE TABLE parts (
     d2_nominal     REAL NOT NULL,
     d2_tol_low     REAL NOT NULL,
     d2_tol_high    REAL NOT NULL,
-    unit_cost_eur  REAL NOT NULL
+    unit_cost_eur     REAL NOT NULL,
+    client_critical   INTEGER NOT NULL CHECK (client_critical IN (0, 1)),
+    drawing_rev_date  TEXT                 -- dernière révision du plan, NULL si aucune
 );
 
 CREATE TABLE defect_types (
@@ -67,6 +71,7 @@ CREATE TABLE shift_reports (
     employee_id     TEXT NOT NULL REFERENCES employees (employee_id),
     workstation_id  TEXT NOT NULL REFERENCES workstations (workstation_id),
     part_ref        TEXT NOT NULL REFERENCES parts (part_ref),
+    order_ref       TEXT,                  -- OF / lot ; NULL pour les postes de contrôle
     qty_produced    INTEGER NOT NULL CHECK (qty_produced >= 0),
     downtime_min    INTEGER NOT NULL CHECK (downtime_min >= 0),
     comment         TEXT
@@ -147,6 +152,75 @@ CREATE TABLE safety_events (
     root_cause_analysis    TEXT
 );
 
+-- --- Contrôleur qualité production : journal de contrôle -------------------------------
+
+CREATE TABLE red_list (
+    part_ref    TEXT NOT NULL REFERENCES parts (part_ref),
+    added_on    TEXT NOT NULL,
+    removed_on  TEXT,                       -- NULL : toujours sur la liste
+    reason      TEXT NOT NULL,
+    added_by    TEXT NOT NULL REFERENCES employees (employee_id),
+    PRIMARY KEY (part_ref, added_on)
+);
+
+CREATE TABLE control_checks (
+    check_id               INTEGER PRIMARY KEY,
+    checked_at             TEXT NOT NULL,
+    shift                  TEXT NOT NULL CHECK (shift IN ('matin', 'apres_midi', 'journee', 'nuit')),
+    controller_id          TEXT NOT NULL REFERENCES employees (employee_id),
+    check_type             TEXT NOT NULL CHECK (check_type IN ('premiere_piece', 'recontrole',
+                               'audit_poste', 'avant_operation_irreversible', 'sondage')),
+    workstation_id         TEXT NOT NULL REFERENCES workstations (workstation_id),
+    operator_id            TEXT REFERENCES employees (employee_id),
+    part_ref               TEXT REFERENCES parts (part_ref),
+    order_ref              TEXT,
+    after_setup            INTEGER NOT NULL CHECK (after_setup IN (0, 1)),
+    after_repair           INTEGER NOT NULL CHECK (after_repair IN (0, 1)),
+    new_operator           INTEGER NOT NULL CHECK (new_operator IN (0, 1)),
+    red_list               INTEGER NOT NULL CHECK (red_list IN (0, 1)),
+    pieces_checked         INTEGER NOT NULL CHECK (pieces_checked > 0),
+    measures_count         INTEGER NOT NULL CHECK (measures_count >= 0),
+    nonconforming_qty      INTEGER NOT NULL CHECK (nonconforming_qty >= 0),
+    quarantined_qty        INTEGER NOT NULL CHECK (quarantined_qty >= 0),
+    -- audit de poste seulement (NULL pour les autres contrôles)
+    control_plan_status    TEXT CHECK (control_plan_status IN ('ok', 'caracteristique_absente',
+                               'frequence_insuffisante')),
+    instrument_status      TEXT CHECK (instrument_status IN ('ok', 'absent', 'inadapte',
+                               'defectueux')),
+    operator_records       TEXT CHECK (operator_records IN ('conformes', 'ecart_remesure',
+                               'frequence_non_respectee', 'non_renseignes')),
+    finding                TEXT,
+    linked_maintenance_id  INTEGER REFERENCES maintenance_events (event_id)
+);
+
+CREATE TABLE audit_remeasures (
+    check_id          INTEGER NOT NULL REFERENCES control_checks (check_id),
+    characteristic    TEXT NOT NULL CHECK (characteristic IN ('d1', 'd2')),
+    operator_value    REAL NOT NULL,        -- mm
+    controller_value  REAL NOT NULL
+);
+
+CREATE TABLE hold_decisions (
+    check_id    INTEGER NOT NULL REFERENCES control_checks (check_id),
+    qty         INTEGER NOT NULL CHECK (qty > 0),
+    decision    TEXT NOT NULL CHECK (decision IN ('conforme', 'rebut', 'retouche', 'derogation')),
+    decided_at  TEXT NOT NULL,
+    decided_by  TEXT NOT NULL REFERENCES employees (employee_id)
+);
+
+-- Plan d'action commun (projet 2) ; ici seulement les actions issues du journal de contrôle
+CREATE TABLE corrective_actions (
+    action_id    INTEGER PRIMARY KEY,
+    source_type  TEXT NOT NULL CHECK (source_type IN ('shift_report', 'maintenance_event',
+                     'safety_event', 'control_check')),
+    source_id    INTEGER NOT NULL,
+    description  TEXT NOT NULL,
+    owner_id     TEXT NOT NULL REFERENCES employees (employee_id),
+    due_date     TEXT NOT NULL,
+    status       TEXT NOT NULL CHECK (status IN ('a_faire', 'en_cours', 'fait', 'verifie')),
+    done_at      TEXT                       -- NULL tant que l'action n'est pas réalisée
+);
+
 -- --- Index : les analyses filtrent presque toujours par poste et par date -----------
 
 CREATE INDEX idx_shift_reports_ws_date ON shift_reports (workstation_id, date);
@@ -157,3 +231,4 @@ CREATE INDEX idx_measurements_report ON measurements (report_id);
 CREATE INDEX idx_measurements_origin_time ON measurements (origin_workstation_id, measured_at);
 CREATE INDEX idx_maintenance_ws_start ON maintenance_events (workstation_id, start_at);
 CREATE INDEX idx_safety_ws_time ON safety_events (workstation_id, occurred_at);
+CREATE INDEX idx_control_checks_ws_time ON control_checks (workstation_id, checked_at);

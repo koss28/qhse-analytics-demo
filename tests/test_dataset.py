@@ -74,10 +74,10 @@ def test_integrity_detects_report_before_hire(cfg, published):
 
 
 def test_all_scenarios_present(indicators):
-    assert sorted(indicators["scenario"].unique()) == list(range(1, 13))
+    assert sorted(indicators["scenario"].unique()) == list(range(1, 14))
 
 
-@pytest.mark.parametrize("scenario", [s for s in range(1, 13) if s != 9])
+@pytest.mark.parametrize("scenario", [s for s in range(1, 14) if s != 9])
 def test_scenario_detected(indicators, scenario):
     rows = indicators[indicators["scenario"] == scenario]
     assert rows["detected"].all(), rows.to_string()
@@ -91,7 +91,7 @@ def test_decoy_not_detected(indicators):
 
 def test_normal_factory_shows_no_scenario(cfg):
     # Sans scénarios, les indicateurs ne doivent (presque) rien trouver : ils mesurent bien
-    # les scénarios et pas un artefact du générateur. 13 tests à α = 0,05 -> 0,65 fausse
+    # les scénarios et pas un artefact du générateur. 14 tests à α = 0,05 -> 0,7 fausse
     # alarme en moyenne. Vérifié sur les graines 1–5 : 0 ou 1 fausse alarme, jamais le
     # même indicateur ; la graine 43 en donne 2 (n° 10 et 11, p ≈ 0,01) : le hasard.
     normal = generate_all(cfg, seed=cfg["period"]["seed"], with_scenarios=False)

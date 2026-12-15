@@ -64,7 +64,7 @@ def test_build_writes_site(tmp_path):
     for rel, url in manifest["files"].items():
         assert (out / url).is_file(), rel
     assert "config/plant.yaml" in manifest["files"]
-    assert sum(rel.endswith(".parquet") for rel in manifest["files"]) == 11
+    assert sum(rel.endswith(".parquet") for rel in manifest["files"]) == 16
     assert (out / ".nojekyll").exists() and (out / "index.html").exists()
     assert json.loads((out / "files.json").read_text(encoding="utf-8")) == manifest
 

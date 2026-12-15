@@ -33,6 +33,19 @@ ENUMS = {
         "accident_arret", "accident_sans_arret", "soins", "presqu_accident",
         "situation_dangereuse",
     },
+    ("employees", "contract"): {"cdi", "cdd", "interim"},
+    ("control_checks", "check_type"): {
+        "premiere_piece", "recontrole", "audit_poste", "avant_operation_irreversible", "sondage",
+    },
+    ("control_checks", "control_plan_status"): {
+        "ok", "caracteristique_absente", "frequence_insuffisante",
+    },
+    ("control_checks", "instrument_status"): {"ok", "absent", "inadapte", "defectueux"},
+    ("control_checks", "operator_records"): {
+        "conformes", "ecart_remesure", "frequence_non_respectee", "non_renseignes",
+    },
+    ("hold_decisions", "decision"): {"conforme", "rebut", "retouche", "derogation"},
+    ("corrective_actions", "status"): {"a_faire", "en_cours", "fait", "verifie"},
 }
 
 # Clés étrangères : (table, colonne) -> (table de référence, clé)
@@ -54,12 +67,23 @@ FOREIGN_KEYS = {
     ("safety_events", "reported_by"): ("employees", "employee_id"),
     ("safety_events", "victim_id"): ("employees", "employee_id"),
     ("safety_events", "linked_maintenance_id"): ("maintenance_events", "event_id"),
+    ("red_list", "part_ref"): ("parts", "part_ref"),
+    ("control_checks", "controller_id"): ("employees", "employee_id"),
+    ("control_checks", "workstation_id"): ("workstations", "workstation_id"),
+    ("control_checks", "operator_id"): ("employees", "employee_id"),
+    ("control_checks", "part_ref"): ("parts", "part_ref"),
+    ("control_checks", "linked_maintenance_id"): ("maintenance_events", "event_id"),
+    ("audit_remeasures", "check_id"): ("control_checks", "check_id"),
+    ("hold_decisions", "check_id"): ("control_checks", "check_id"),
+    ("hold_decisions", "decided_by"): ("employees", "employee_id"),
+    ("corrective_actions", "owner_id"): ("employees", "employee_id"),
 }
 
 PRIMARY_KEYS = {
     "zones": "zone_id", "workstations": "workstation_id", "employees": "employee_id",
     "parts": "part_ref", "defect_types": "code", "shift_reports": "report_id",
     "maintenance_events": "event_id", "safety_events": "event_id",
+    "control_checks": "check_id", "corrective_actions": "action_id",
 }
 
 
@@ -128,6 +152,23 @@ def integrity_errors(tables: dict[str, pd.DataFrame], cfg: dict) -> list[str]:
     produced = reports.set_index("report_id")["qty_produced"].reindex(found.index)
     if (found > produced).any():
         errors.append("defect_counts : plus de défauts que de pièces produites")
+
+    # Journal du contrôleur
+    checks = tables["control_checks"]
+    if (checks["nonconforming_qty"] > checks["pieces_checked"]).any():
+        errors.append("control_checks : plus de NOK que de pièces contrôlées")
+    if (checks["quarantined_qty"] < checks["nonconforming_qty"]).any():
+        errors.append("control_checks : pièces NOK non isolées")
+    held = set(tables["hold_decisions"]["check_id"])
+    if held != set(checks.loc[checks["quarantined_qty"] > 0, "check_id"]):
+        errors.append("hold_decisions : une décision par contrôle avec pièces isolées")
+    actions = tables["corrective_actions"]
+    on_checks = actions.loc[actions["source_type"] == "control_check", "source_id"]
+    if not set(on_checks) <= set(checks["check_id"]):
+        errors.append("corrective_actions.source_id : contrôle inconnu")
+    done = actions["done_at"].notna()
+    if (actions["status"].isin(["fait", "verifie"]) != done).any():
+        errors.append("corrective_actions : statut fait/vérifié <=> done_at renseigné")
     return errors
 
 
@@ -161,13 +202,13 @@ def _row(number, indicator, value, reference, p, unit="%", decoy=False) -> dict:
 
 
 def scenario_indicators(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFrame:
-    """Un indicateur et un test par scénario (1 à 12) : l'effet est-il visible ?
+    """Un indicateur et un test par scénario (1 à 13) : l'effet est-il visible ?
 
     Entrée : tables (sortie de generate_all avec scénarios), cfg.
 
     Sortie :
         DataFrame [scenario, indicator, value, reference, unit, p_value, detected, as_expected] ;
-        as_expected = détecté (p < 0,05) pour 1–8, 10–12, NON détecté pour le leurre 9.
+        as_expected = détecté (p < 0,05) pour 1–8, 10–13, NON détecté pour le leurre 9.
     """
     sc = cfg["scenarios"]
     reports = tables["shift_reports"].assign(date=lambda d: pd.to_datetime(d["date"]))
@@ -349,6 +390,15 @@ def scenario_indicators(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFr
     a, b, p = _compare_rates((int(qty[group & late].sum()), int(qty[group].sum())),
                              (int(qty[~group & late].sum()), int(qty[~group].sum())))
     rows.append(_row(12, f"% des défauts détectés tard : {'/'.join(unmeasured)} vs autres machines",
+                     a, b, p))
+
+    # 13. Première pièce NOK : après réglage ou réparation vs première pièce ordinaire
+    first = tables["control_checks"].query("check_type == 'premiere_piece'")
+    after = first["after_setup"] | first["after_repair"]
+    nok = first["nonconforming_qty"] > 0
+    a, b, p = _compare_rates((int((nok & after).sum()), int(after.sum())),
+                             (int((nok & ~after).sum()), int((~after).sum())))
+    rows.append(_row(13, "% de premières pièces NOK : après réglage/réparation vs autres",
                      a, b, p))
 
     return pd.DataFrame(rows)

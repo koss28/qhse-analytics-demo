@@ -12,6 +12,7 @@ from qhse.generate.calendar import working_days
 from qhse.generate.shift_reports import (
     SHIFT_REPORT_COLUMNS,
     build_shift_reports,
+    order_refs,
     part_sequence,
     simulate_output,
     staffing,
@@ -207,3 +208,14 @@ def test_build_parts_match_zone(cfg, reports):
 
 def test_build_reproducible(cfg, reports):
     pd.testing.assert_frame_equal(reports, build_shift_reports(cfg, seed=42))
+
+
+def test_order_refs_new_lot_on_part_change():
+    reports = pd.DataFrame({
+        "workstation_id": ["M01", "M02", "M01", "C01", "M01", "M02"],
+        "part_ref": ["A", "B", "A", "A", "C", "B"],
+    })
+    types = pd.Series(["machine", "machine", "machine", "controle", "machine", "machine"])
+    lots = order_refs(reports, types)
+    assert pd.isna(lots[3])                                   # poste de contrôle : pas de lot
+    assert list(lots.drop(3)) == ["OF-00001", "OF-00002", "OF-00001", "OF-00003", "OF-00002"]

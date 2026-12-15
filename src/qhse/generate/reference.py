@@ -17,12 +17,13 @@ REFERENCE_COLUMNS: dict[str, list[str]] = {
         "workstation_id", "name", "zone_id", "ws_type", "operation",
         "schedule", "commissioning_year", "risk_assessment_date",
     ],
-    "employees": ["employee_id", "role", "team", "default_workstation_id", "hire_date"],
+    "employees": ["employee_id", "role", "team", "default_workstation_id", "hire_date",
+                  "contract"],
     "parts": [
         "part_ref", "designation",
         "d1_nominal", "d1_tol_low", "d1_tol_high",
         "d2_nominal", "d2_tol_low", "d2_tol_high",
-        "unit_cost_eur",
+        "unit_cost_eur", "client_critical", "drawing_rev_date",
     ],
     "defect_types": ["code", "label", "category"],
 }

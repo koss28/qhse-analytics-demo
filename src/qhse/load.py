@@ -28,6 +28,7 @@ LOAD_ORDER = [
     "zones", "workstations", "employees", "parts", "defect_types",
     "shift_reports", "maintenance_events", "operator_interventions",
     "defect_counts", "measurements", "safety_events",
+    "red_list", "control_checks", "audit_remeasures", "hold_decisions", "corrective_actions",
 ]
 
 

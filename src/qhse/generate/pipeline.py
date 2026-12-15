@@ -8,6 +8,9 @@ Ordre (chaque étape a besoin des précédentes) :
     5. operator_interventions              changements d'outil, de série…
     6. defect_counts, measurements         rebut et cotes (scénarios 1, 2, 5–8, 10, 12)
     7. safety_events                       exposition normale + scénarios 3, 4, 11
+    8. journal du contrôleur qualité production : red_list, control_checks, audit_remeasures,
+       hold_decisions, corrective_actions (scénario 13) ; flux aléatoire à part, en dernier :
+       les tables 1–7 sont les mêmes avec ou sans lui
 
 with_scenarios=False donne l'usine « normale » (utile pour comparer et pour les tests).
 """
@@ -18,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from qhse.generate import scenarios as sc
+from qhse.generate.control_journal import build_control_journal
 from qhse.generate.interventions import build_operator_interventions
 from qhse.generate.maintenance import (
     add_maintenance_events,
@@ -29,8 +33,9 @@ from qhse.generate.reference import DEFAULT_OUTPUT_DIR, build_reference_tables
 from qhse.generate.safety import build_safety_events
 from qhse.generate.shift_reports import build_shift_reports
 
-# Flux aléatoire des scénarios (voir quality.py)
+# Flux aléatoires (voir quality.py) : scénarios, journal du contrôleur
 SCENARIO_STREAM = 6
+CONTROL_STREAM = 7
 
 
 def generate_all(cfg: dict, seed: int = 42, with_scenarios: bool = True) -> dict[str, pd.DataFrame]:
@@ -43,7 +48,9 @@ def generate_all(cfg: dict, seed: int = 42, with_scenarios: bool = True) -> dict
 
     Sortie :
         dict {nom de table: DataFrame} : référentiels, puis shift_reports, maintenance_events,
-        operator_interventions, defect_counts, measurements, safety_events.
+        operator_interventions, defect_counts, measurements, safety_events, puis le journal du
+        contrôleur (red_list, control_checks, audit_remeasures, hold_decisions,
+        corrective_actions).
     """
     rng = np.random.default_rng([seed, SCENARIO_STREAM])
     active = cfg.get("scenarios", {}) if with_scenarios else {}
@@ -104,6 +111,12 @@ def generate_all(cfg: dict, seed: int = 42, with_scenarios: bool = True) -> dict
         "measurements": measures,
         "safety_events": safety,
     })
+
+    # 8. Journal du contrôleur qualité production
+    factor = (cfg["scenarios"]["after_intervention_nok"]["factor"]
+              if "after_intervention_nok" in active else 1.0)
+    tables.update(build_control_journal(
+        cfg, tables, np.random.default_rng([seed, CONTROL_STREAM]), factor))
     return tables
 
 

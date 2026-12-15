@@ -1,6 +1,6 @@
 # Scénarios cachés — clé des réponses
 
-Les données de l'usine fictive « MicroMéca Demo » contiennent 12 anomalies volontaires.
+Les données de l'usine fictive « MicroMéca Demo » contiennent 13 anomalies volontaires.
 Chaque chapitre du « Guide statistique de l'atelier » doit en retrouver une ou plusieurs ;
 le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
 
@@ -29,6 +29,7 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
 | 10 | Usure d'outil : rebut × (1 + 0,72 × équipes depuis le dernier `changement_outil` / durée de vie de l'outil) | `operator_interventions` (changement_outil), `defect_counts` | % de rebut selon le nombre d'équipes depuis le changement ; régression (pente) | 4, 10 |
 | 11 | Intervention sans consignation (LOTO) : événements HSE du technicien × 4 | `maintenance_events.lockout_done`, `safety_events` pendant l'intervention | taux d'événements par intervention avec / sans LOTO ; risque relatif, test exact de Fisher | 7, 8 |
 | 12 | Postes sans autocontrôle (M09, M10) : défauts échappés × 3 | `defect_counts.detection_stage` (controle_final, client) par `origin_workstation_id` | part détectée tard : M09/M10 vs autres machines ; coût selon l'étape de détection | 8, coût |
+| 13 | Première pièce plus souvent NOK après réglage ou réparation | `control_checks` (premiere_piece, after_setup, after_repair) | comparaison de deux proportions : NOK de première pièce après intervention vs ordinaire | 15 (S52) |
 
 ## Détail des scénarios
 
@@ -89,6 +90,16 @@ le scénario 9 est un **leurre** : l'analyse ne doit **rien** trouver.
   « au poste » ; poids × 3 dans les défauts trouvés au contrôle final et chez le client.
 - Coût : un défaut client coûte 10 × la pièce, au contrôle final 3 × (costs.detection_stage_factor).
 
+### 13. Première pièce après réglage ou réparation
+- Journal du contrôleur qualité production (E042, `control_checks`) : au contrôle de la
+  **première pièce**, la probabilité qu'une pièce soit NOK = taux de rebut du poste ce jour-là
+  × 2 (`control.nok_factor`), **× 3** si le poste a eu un réglage, un changement de série ou
+  une réparation / un préventif (la veille ou le jour même).
+- Corrigé par le régleur avant la série : l'effet n'apparaît **que** dans le journal, pas dans
+  `defect_counts` (les scénarios 1–12 et leurs valeurs ne changent pas).
+- Paramètre : `scenarios.after_intervention_nok.factor` ; base de la règle du plan de travail
+  « après réparation ou réglage : première pièce + recontrôle au bout d'une heure ».
+
 ## Valeurs observées (graine 43, 2 ans)
 
 Calculées par `qhse.generate.checks.scenario_indicators` sur les données de `python -m qhse.generate` ; vérifiées à chaque `pytest` (tests/test_dataset.py).
@@ -108,5 +119,6 @@ Calculées par `qhse.generate.checks.scenario_indicators` sur les données de `p
 | 10 | % rebut : 0 vs 8 équipes depuis le changement d'outil (pente > 0) | 1,217 | 0,618 | % | < 0,0001 | détecté ✓ |
 | 11 | Événements HSE par intervention : sans vs avec consignation | 0,076 | 0,032 | /intervention | 0,0163 | détecté ✓ |
 | 12 | % des défauts détectés tard : M09/M10 vs autres machines | 8,165 | 3,167 | % | < 0,0001 | détecté ✓ |
+| 13 | % de premières pièces NOK : après réglage/réparation vs autres | 10,227 | 2,594 | % | < 0,0001 | détecté ✓ |
 
 Pourquoi la graine 43 : avec ~200 événements HSE, la graine 42 donnait un faux positif sur le leurre (n° 9, p = 0,013) et manquait la fatigue (n° 3, p = 0,32) ; la graine 49 manquait le n° 4. Les effets existent dans le générateur quelle que soit la graine ; la graine publiée est celle où l'échantillon les montre tous (et ne montre pas le leurre). À dire honnêtement dans le guide.
