@@ -2,7 +2,7 @@
 
 ## Текущий статус
 - Старт: 24.11.2026 (на неделю раньше плана: подготовка W1 и S1 начинаются сразу)
-- Следующая сессия: **S48** (`lessons_for_app.md`). 15.12.2026: S46 и S47 сделаны локально, ждут «ок»: push → Settings → Pages = GitHub Actions → Reboot app → тег v1.0, release, topics, закрепить (шаги и текст — `docs/release_v1.0.md`); пост LinkedIn — `docs/linkedin_post.md`, публикует пользователь после релиза. Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/ (после любого push в main — Reboot app; прямой адрес для проверки: …/~/+/); без сервера (после push): https://koss28.github.io/qhse-analytics-demo/. Остаток S44: скриншоты/GIF (снимает пользователь) → раскомментировать блок в README
+- Следующая сессия: **S48** (`lessons_for_app.md`). 15.12.2026: S46 и S47 сделаны локально, ждут «ок»: push → Settings → Pages = GitHub Actions → Reboot app → тег v1.0, release, topics, закрепить (шаги и текст — `docs/release_v1.0.md`); серия LinkedIn (запуск + 13 постов) — `docs/linkedin_post.md`, публикует пользователь после релиза. Сайт: https://qhse-analytics-demo-bra2wcwc3pxeumzkajhe3x.streamlit.app/ (после любого push в main — Reboot app; прямой адрес для проверки: …/~/+/); без сервера (после push): https://koss28.github.io/qhse-analytics-demo/. Остаток S44: скриншоты/GIF (снимает пользователь) → раскомментировать блок в README
 - Решение 12.12.2026: браузерная версия на stlite (без сервера). S45: перенесена в main — папка `stlite/` (описание `stlite/README.md`, история пилота `docs/stlite_pilot_results.md`); сейчас сайт https://koss28.github.io/stlite-pilot/ ещё собран из ветки exp/stlite-pilot (там же /chapitre08/, исчезнет при автопубликации S46)
 - Блокеры: нет
 - Решение 15.12.2026: роль `controleur_production` (вводит свои данные, как остальные роли) — в `data_model.md` (вариант A: control_checks, audit_remeasures, hold_decisions, red_list + 5 полей, пометка П2). **Ждёт решения:** вариант B (генерация журнала в проекте 1 + страница 15, +4 сессии), порог риска (≥2 фактора ≈ 7 станков в день), архив `koss28/stlite-pilot` — `docs/proposition_controleur_production.md`
@@ -145,7 +145,7 @@ qhse-analytics-demo/
   (15.12.2026: workflow `.github/workflows/stlite-pages.yml`, ссылка в README, текст релиза — готово; push, Pages, тег, topics, закрепление — после «ок».)
 
 ### W14 — финал (вороты G1, ~07.03.2027)
-- [~] **S47** Пост в LinkedIn (FR): «Guide statistique de l'atelier — interactif», ссылка, 3 находки. (Черновик `docs/linkedin_post.md`; публикация — после релиза.)
+- [~] **S47** Пост в LinkedIn (FR): «Guide statistique de l'atelier — interactif», ссылка, 3 находки. (Решение 15.12.2026: вместо одного поста — запуск + серия, по главе в неделю по вторникам, 14 постов с 05.01 по 06.04.2027; черновики и календарь — `docs/linkedin_post.md`, цифры сверены со страницами; публикует пользователь после релиза.)
 - [ ] **S48** `docs/lessons_for_app.md`: что подтвердилось и что поменять в `docs/data_model.md` перед проектом 2.
 
 ## Что дальше
