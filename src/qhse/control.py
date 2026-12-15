@@ -11,7 +11,10 @@ qu'il regarde, à partir des tables de l'usine :
     factor_effects(…)             de combien chaque facteur augmente le rebut (régression de
                                   Poisson), d'où un POIDS par facteur ;
     risk_of_the_day(…)            les 5 machines du jour, par score pondéré ;
-    compare_rules(…)              la règle « nombre de facteurs » contre la règle pondérée.
+    compare_rules(…)              la règle « nombre de facteurs » contre la règle pondérée ;
+    scrap_kpi_monthly(…), lot_quality(…), rejected_lots_monthly(…), checks_weekly(…),
+    after_intervention_nok(…), actions_on_time(…)
+                                  les 6 indicateurs du plan de travail (S51).
 
 Les facteurs (section 1 du plan de travail du contrôleur,
 docs/proposition_controleur_production.md) :
@@ -44,7 +47,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from qhse.metrics import shifts_since_tool_change
+from qhse.costs import defect_costs
+from qhse.metrics import proportion_ci, shifts_since_tool_change
 
 TIMEZONE = "Europe/Paris"
 
@@ -553,4 +557,177 @@ def compare_rules(risk: pd.DataFrame, scrap: pd.DataFrame, weights: pd.Series, s
                    "days": days}
             for name, (f, q) in totals.items()}
     return pd.DataFrame(rows).T
+
+
+# --- S51 : indicateurs du plan de travail -----------------------------------------------
+# Indicateur                                    Objectif                       Fréquence
+# 1. Rebuts en € et PPM                         − 20 % / base, glissant 3 mois  mois
+# 2. Lots rejetés au contrôle final             moins de lots > 10 % NC        mois
+# 3. NOK détectés à la machine, pièces arrêtées visibilité                     semaine
+# 4. Contrôles après réglage/réparation avec NOK visibilité, base des règles   semaine
+# 5. Audits de poste : réalisés, % avec écarts  5 par semaine                  semaine
+# 6. Suivi des actions                          > 80 % dans les délais         mois
+
+
+def _production_posts(tables: dict[str, pd.DataFrame]) -> set:
+    """Postes qui fabriquent (tous sauf le contrôle)."""
+    ws = tables["workstations"]
+    return set(ws.loc[ws["ws_type"] != "controle", "workstation_id"])
+
+
+def scrap_kpi_monthly(tables: dict[str, pd.DataFrame], cfg: dict) -> pd.DataFrame:
+    """Indicateur 1 : rebuts en euros et en PPM, par mois, contre la base.
+
+    Règles :
+        A. euros : coût de tous les défauts (costs.defect_costs : prix × facteur de l'étape
+           de détection), au mois du rapport où ils sont déclarés ;
+        B. PPM : défauts / pièces produites par les postes de fabrication × 1 000 000 ;
+        C. moyenne glissante sur 3 mois (le plan : « moyenne glissante sur 3 mois ») ;
+        D. base = moyenne des control.kpi.base_months premiers mois ; écart en % ;
+           objectif atteint si l'écart ≤ control.kpi.scrap_target_pct (− 20 %).
+    Entrée : tables, cfg. Sortie : DataFrame indexé par mois (1er du mois) : eur, ppm,
+             eur_3m, ppm_3m, eur_vs_base_pct, ppm_vs_base_pct, target_met.
+    Exemple : base 9 000 €/mois, glissant 7 000 € -> − 22 % -> objectif atteint.
+    """
+    kpi = cfg["control"]["kpi"]
+    reports = tables["shift_reports"]
+    costs = defect_costs(tables["defect_counts"], reports, tables["parts"],
+                         cfg["costs"]["detection_stage_factor"])
+    month = lambda d: to_day(d).dt.to_period("M").dt.to_timestamp()     # noqa: E731
+    eur = costs.groupby(month(costs["date"]))["cost_eur"].sum()              # A.
+    qty_defects = costs.groupby(month(costs["date"]))["qty"].sum()
+    made = reports[reports["workstation_id"].isin(_production_posts(tables))]
+    produced = made.groupby(month(made["date"]))["qty_produced"].sum()
+    out = pd.DataFrame({"eur": eur, "ppm": qty_defects / produced * 1e6})   # B.
+    out["eur_3m"] = out["eur"].rolling(3).mean()                              # C.
+    out["ppm_3m"] = out["ppm"].rolling(3).mean()
+    base = out.iloc[:kpi["base_months"]][["eur", "ppm"]].mean()               # D.
+    out["eur_vs_base_pct"] = (out["eur_3m"] / base["eur"] - 1) * 100
+    out["ppm_vs_base_pct"] = (out["ppm_3m"] / base["ppm"] - 1) * 100
+    out["target_met"] = ((out["eur_vs_base_pct"] <= kpi["scrap_target_pct"])
+                         & (out["ppm_vs_base_pct"] <= kpi["scrap_target_pct"]))
+    out.index.name = "month"
+    return out
+
+
+def lot_quality(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Qualité de chaque lot (ordre de fabrication) : pièces, défauts, taux de non-conformes.
+
+    Règles :
+        A. pièces du lot = somme des qty_produced de ses rapports ;
+        B. défauts du lot = défauts trouvés au poste dans ses rapports + défauts tardifs
+           (contrôle final, client) rattachés au lot que le poste d'origine fabriquait ce
+           jour-là ou le dernier jour travaillé avant ;
+        C. taux = défauts / pièces ; mois du lot = mois de son dernier rapport (lot terminé).
+    Entrée : tables. Sortie : DataFrame indexé par order_ref : workstation_id, part_ref,
+             start, end, month, qty, defects, nc_rate.
+    """
+    reports = tables["shift_reports"].dropna(subset=["order_ref"])
+    reports = reports.assign(day=to_day(reports["date"]))
+    lots = reports.groupby("order_ref").agg(                                  # A.
+        workstation_id=("workstation_id", "first"), part_ref=("part_ref", "first"),
+        start=("day", "min"), end=("day", "max"), qty=("qty_produced", "sum"))
+    defects = tables["defect_counts"]
+    own = defects[defects["detection_stage"].isin(["au_poste", "ebavurage"])]
+    own = own.merge(reports[["report_id", "order_ref"]], on="report_id")
+    late = late_defects_by_part(tables)                                       # B.
+    made = (reports[["day", "workstation_id", "order_ref"]]
+            .drop_duplicates(["day", "workstation_id"])
+            .rename(columns={"workstation_id": "origin_workstation_id", "day": "date"})
+            .sort_values("date"))
+    late = pd.merge_asof(late.sort_values("date"), made, on="date",
+                         by="origin_workstation_id", direction="backward")
+    found = pd.concat([own[["order_ref", "qty"]], late[["order_ref", "qty"]]])
+    lots["defects"] = found.groupby("order_ref")["qty"].sum().reindex(lots.index).fillna(0)
+    lots["nc_rate"] = lots["defects"] / lots["qty"].where(lots["qty"] > 0)    # C.
+    lots["month"] = lots["end"].dt.to_period("M").dt.to_timestamp()
+    return lots
+
+
+def rejected_lots_monthly(lots: pd.DataFrame, threshold: float) -> pd.DataFrame:
+    """Indicateur 2 : lots terminés dans le mois, et ceux au-dessus du seuil de non-conformes.
+
+    Entrée : lot_quality(), seuil (control.kpi.rejected_lot_threshold, 0,10).
+    Sortie : DataFrame indexé par mois : lots, rejected, worst_rate (taux du pire lot).
+    """
+    g = lots.groupby("month")
+    return pd.DataFrame({
+        "lots": g.size(),
+        "rejected": g["nc_rate"].apply(lambda r: int((r > threshold).sum())),
+        "worst_rate": g["nc_rate"].max(),
+    })
+
+
+def checks_weekly(checks: pd.DataFrame) -> pd.DataFrame:
+    """Indicateurs 3 et 5, par semaine (lundi) : contrôles, NOK, pièces arrêtées, audits.
+
+    Règles :
+        - NOK : contrôle avec au moins une pièce non conforme ; pièces arrêtées = isolées ;
+        - audit avec écart : enregistrements non conformes, gamme ou instrument pas « ok » ;
+          dont « remesure ≠ enregistrement » et « fréquence non respectée ».
+    Entrée : control_checks. Sortie : DataFrame indexé par semaine (lundi) : checks,
+             nok_checks, nok_pieces, quarantined, audits, audits_gap, audits_remeasure_gap,
+             audits_frequency_gap.
+    """
+    c = checks.assign(week=to_day(checks["checked_at"]).dt.to_period("W").dt.start_time)
+    audit = c["check_type"] == "audit_poste"
+    gap = audit & ((c["operator_records"] != "conformes")
+                   | (c["control_plan_status"] != "ok") | (c["instrument_status"] != "ok"))
+    c = c.assign(nok=c["nonconforming_qty"] > 0, audit=audit, gap=gap,
+                 remeasure=c["operator_records"] == "ecart_remesure",
+                 frequency=c["operator_records"] == "frequence_non_respectee")
+    g = c.groupby("week")
+    return pd.DataFrame({
+        "checks": g.size(), "nok_checks": g["nok"].sum(),
+        "nok_pieces": g["nonconforming_qty"].sum(), "quarantined": g["quarantined_qty"].sum(),
+        "audits": g["audit"].sum(), "audits_gap": g["gap"].sum(),
+        "audits_remeasure_gap": g["remeasure"].sum(),
+        "audits_frequency_gap": g["frequency"].sum(),
+    }).astype(int)
+
+
+def after_intervention_nok(checks: pd.DataFrame, check_type: str = "premiere_piece",
+                           level: float = 0.95) -> pd.DataFrame:
+    """Indicateur 4 : part des contrôles NOK après réglage, après réparation, et ordinaires.
+
+    Le plan : « au bout de 4–6 semaines, un simple comptage fera apparaître les tendances
+    (combien de contrôles après réparation ont donné un NOK par rapport aux contrôles
+    ordinaires) ». Ici, avec la fourchette de Wilson (chapitre 6) pour juger l'écart.
+
+    Entrée : control_checks, type de contrôle (première pièce par défaut), niveau.
+    Sortie : DataFrame indexé par situation (après réparation, après réglage, ordinaire) :
+             checks, nok, rate, low, high.
+    """
+    c = checks[checks["check_type"] == check_type]
+    nok = c["nonconforming_qty"] > 0
+    groups = {"après réparation": c["after_repair"],
+              "après réglage (sans réparation)": c["after_setup"] & ~c["after_repair"],
+              "ordinaire": ~c["after_setup"] & ~c["after_repair"]}
+    rows = {}
+    for name, mask in groups.items():
+        ci = proportion_ci(int(nok[mask].sum()), int(mask.sum()), level)
+        rows[name] = {"checks": int(mask.sum()), "nok": int(nok[mask].sum()),
+                      "rate": ci["p"], "low": ci["low"], "high": ci["high"]}
+    return pd.DataFrame(rows).T
+
+
+def actions_on_time(actions: pd.DataFrame, as_of) -> pd.DataFrame:
+    """Indicateur 6 : part des actions réalisées dans les délais, par mois d'échéance.
+
+    Règles : seules les actions dont l'échéance est passée à la date `as_of` comptent (une
+    action pas encore due n'est ni en retard ni à l'heure) ; « dans les délais » = réalisée
+    au plus tard le jour de l'échéance.
+    Entrée : corrective_actions, date du calcul (fin de la période).
+    Sortie : DataFrame indexé par mois d'échéance : due, on_time, share.
+    """
+    due = to_day(actions["due_date"])
+    done = to_day(actions["done_at"])
+    a = actions.assign(due=due, on_time=done.notna() & (done <= due))
+    a = a[a["due"] < pd.Timestamp(as_of)]
+    month = a["due"].dt.to_period("M").dt.to_timestamp()
+    g = a.groupby(month)
+    out = pd.DataFrame({"due": g.size(), "on_time": g["on_time"].sum().astype(int)})
+    out["share"] = out["on_time"] / out["due"]
+    out.index.name = "month"
+    return out
 

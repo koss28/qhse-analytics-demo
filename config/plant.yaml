@@ -254,6 +254,13 @@ control:
   recent_scrap_ratio: 1.5        # …au moins 1,5 fois la médiane des postes suivis
   # Poids des facteurs (S50) : appris sur la 1re année, évalués sur la 2e
   weights_train_until: 2025-01-01
+  # Indicateurs du contrôleur (S51), objectifs du plan de travail
+  kpi:
+    base_months: 3                 # base des rebuts : les 3 premiers mois
+    scrap_target_pct: -20          # rebuts € et PPM : − 20 % (moyenne glissante sur 3 mois)
+    rejected_lot_threshold: 0.10   # lot « rejeté » : plus de 10 % de pièces non conformes
+    audits_per_week: 5
+    actions_on_time_target: 0.80   # > 80 % des actions réalisées dans les délais
   # Contrôles
   pieces_checked:                # nombre de pièces contrôlées : entier uniforme [min, max]
     premiere_piece: [1, 3]

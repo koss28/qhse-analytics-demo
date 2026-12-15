@@ -259,3 +259,69 @@ def test_compare_rules_on_generated_year(risk, tables):
     assert result["captured"].between(0, 1).all()
     # la règle pondérée envoie le contrôleur là où le rebut est plus fréquent
     assert result.loc["score pondéré", "ppm"] > result.loc["au hasard", "ppm"]
+
+
+# --- S51 : indicateurs --------------------------------------------------------------------
+
+
+def test_scrap_kpi_monthly(tables, cfg):
+    k = control.scrap_kpi_monthly(tables, cfg)
+    assert len(k) == 12 and k.index.min() == pd.Timestamp("2024-01-01")
+    assert k["eur_3m"].isna().sum() == 2                   # glissant 3 mois
+    assert k.loc[k.index[2], "eur_vs_base_pct"] == pytest.approx(0.0)   # mois 3 = la base
+    assert (k["ppm"] > 1000).all()
+    met = k["eur_vs_base_pct"] <= -20
+    assert (k["target_met"] <= met).all()
+
+
+def test_lot_quality_and_rejected_lots(tables):
+    lots = control.lot_quality(tables)
+    assert lots.index.is_unique and lots.index.str.startswith("OF-").all()
+    assert (lots["qty"] > 0).all() and lots["nc_rate"].between(0, 1).all()
+    assert (lots["end"] >= lots["start"]).all()
+    monthly = control.rejected_lots_monthly(lots, 0.10)
+    assert monthly["lots"].sum() == len(lots)
+    strict = control.rejected_lots_monthly(lots, 0.0)
+    assert strict["rejected"].sum() == (lots["nc_rate"] > 0).sum()
+
+
+def test_checks_weekly_counts():
+    checks = pd.DataFrame({
+        "checked_at": pd.to_datetime(["2024-01-08 09:00", "2024-01-09 13:30",
+                                      "2024-01-15 13:30"]).tz_localize("Europe/Paris"),
+        "check_type": ["premiere_piece", "audit_poste", "audit_poste"],
+        "nonconforming_qty": [2, 0, 0], "quarantined_qty": [150, 0, 0],
+        "operator_records": [None, "ecart_remesure", "conformes"],
+        "control_plan_status": [None, "ok", "ok"], "instrument_status": [None, "ok", "ok"],
+    })
+    w = control.checks_weekly(checks)
+    first = w.loc[pd.Timestamp("2024-01-08")]
+    assert first["checks"] == 2 and first["nok_checks"] == 1 and first["quarantined"] == 150
+    assert first["audits"] == 1 and first["audits_gap"] == 1 and first["audits_remeasure_gap"] == 1
+    assert w.loc[pd.Timestamp("2024-01-15"), "audits_gap"] == 0
+
+
+def test_after_intervention_nok_groups():
+    checks = pd.DataFrame({
+        "check_type": ["premiere_piece"] * 4 + ["recontrole"],
+        "after_repair": [True, True, False, False, True],
+        "after_setup": [False, True, True, False, False],
+        "nonconforming_qty": [1, 0, 1, 0, 5],
+    })
+    r = control.after_intervention_nok(checks)
+    assert r.loc["après réparation", "checks"] == 2 and r.loc["après réparation", "nok"] == 1
+    assert r.loc["après réglage (sans réparation)", "rate"] == 1.0
+    assert r.loc["ordinaire", "rate"] == 0.0
+    assert (r["low"] <= r["rate"]).all() and (r["rate"] <= r["high"]).all()
+
+
+def test_actions_on_time_counts_only_due_actions():
+    actions = pd.DataFrame({
+        "due_date": [dt.date(2024, 1, 15), dt.date(2024, 1, 20), dt.date(2024, 2, 10),
+                     dt.date(2024, 3, 1)],
+        "done_at": [dt.date(2024, 1, 10), dt.date(2024, 1, 25), None, None],
+    })
+    r = control.actions_on_time(actions, "2024-02-20")
+    assert list(r["due"]) == [2, 1]                     # l'action due le 1er mars ne compte pas
+    assert r.loc[pd.Timestamp("2024-01-01"), "share"] == 0.5
+    assert r.loc[pd.Timestamp("2024-02-01"), "on_time"] == 0
