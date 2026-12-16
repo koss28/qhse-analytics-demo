@@ -4,9 +4,9 @@
 - проект 1 (`qhse-analytics-demo`): генератор создаёт ровно эти таблицы;
 - проект 2 (`qhse-app`, Django): эти же сущности становятся моделями.
 
-Версия: 2026-12-15 (роль controleur_production: журнал контроля control_checks, audit_remeasures, hold_decisions, red_list; поля employees.contract, parts.client_critical / drawing_rev_date, shift_reports.order_ref, corrective_actions.done_at). Предыдущая: 2026-12-07 (measurements.origin_workstation_id; значения body_part / injury_nature; параметры quality, interventions, maintenance, safety).
+Версия: 2026-12-16 (уроки проекта 1, `docs/lessons_for_app.md`: **(П2)** origin_order_ref в defect_counts и measurements, étude R&R msa_studies / msa_measurements, hours_worked, risk_weights, параметры control.go_live_date и порог лота). Предыдущая: 2026-12-15 (роль controleur_production: журнал контроля control_checks, audit_remeasures, hold_decisions, red_list; поля employees.contract, parts.client_critical / drawing_rev_date, shift_reports.order_ref, corrective_actions.done_at). Предыдущая: 2026-12-07 (measurements.origin_workstation_id; значения body_part / injury_nature; параметры quality, interventions, maintenance, safety).
 
-Пометка **(П2)** = поле или таблица есть в модели, но генератор проекта 1 их не создаёт. С 15.12.2026 (S49) генерируются все поля и таблицы роли controleur_production; corrective_actions — только из журнала контроля.
+Пометка **(П2)** = поле или таблица есть в модели, но генератор проекта 1 их не создаёт. С 15.12.2026 (S49) генерируются все поля и таблицы роли controleur_production; corrective_actions — только из журнала контроля. С 16.12.2026 (S48) — новые пометки П2: правки П-1…П-5 из `docs/lessons_for_app.md`.
 
 ## Главные принципы
 1. **Минимум трения.** Каждая форма для оператора и ремонтника заполняется ≤ 60 секунд после смены.
@@ -105,6 +105,7 @@
 | report_id | FK shift_reports |
 | defect_code | FK defect_types |
 | origin_workstation_id | FK workstations — откуда брак; у оператора = его место, у контролёра выбирается |
+| origin_order_ref **(П2)** | str, nullable — лот, откуда брак; у оператора = order_ref его отчёта (авто), у контролёра — выбор из лотов поста происхождения за день (1–3). Точный KPI «lots > 10 % NC», прослеживаемость |
 | detection_stage | enum: au_poste, ebavurage, controle_final, client — авто из поста того, кто нашёл |
 | qty | int > 0 |
 
@@ -121,6 +122,7 @@
 | --- | --- |
 | report_id | FK shift_reports |
 | origin_workstation_id | FK workstations — где сделана деталь; у оператора = его место, у контролёра выбирается (как в defect_counts) |
+| origin_order_ref **(П2)** | str, nullable — лот детали, как в defect_counts; деталь происхождения = part_ref этого лота (не из отчёта контролёра) |
 | measured_at | datetime, авто |
 | d1, d2 | float, мм |
 | instrument | str, по желанию |
@@ -205,7 +207,30 @@
 | characteristic | enum: d1, d2 |
 | operator_value, controller_value | float, мм |
 
-Повторные замеры одной детали двумя людьми — основа для %R&R.
+Повторные замеры одной детали двумя людьми — воспроизводимость (оператор против контролёра).
+Повторяемость прибора (один человек, одна деталь, несколько замеров) здесь не видна → étude R&R ниже.
+
+**msa_studies (П2)** — étude R&R: отдельная форма, раз в квартал на прибор (не в ежедневные 60 с)
+| Поле | Тип |
+| --- | --- |
+| study_id | PK, авто |
+| study_date | date |
+| workstation_id | FK workstations — пост, чьи детали меряют |
+| characteristic | enum: d1, d2 |
+| instrument | str |
+| tolerance_mm | float — ширина допуска (для %R&R / T) |
+| created_by | FK employees, авто |
+
+**msa_measurements (П2)** — замеры исследования: обычно 10 деталей × 2–3 человека × 2–3 повтора
+| Поле | Тип |
+| --- | --- |
+| study_id | FK msa_studies |
+| part_no | int 1–10 — номер детали в исследовании |
+| appraiser_id | FK employees |
+| trial | int 1–3 — номер повтора |
+| value | float, мм |
+
+Уникально: (study_id, part_no, appraiser_id, trial). Расчёт %R&R (повторяемость + воспроизводимость) — глава 11.
 
 **hold_decisions** — решение по изолированным деталям
 | Поле | Тип |
@@ -225,6 +250,29 @@
 | done_at | date, nullable — когда выполнено; KPI «> 80 % в срок» = done_at ≤ due_date |
 
 source_type: shift_report, maintenance_event, safety_event, control_check.
+
+### Таблицы без формы (импорт или расчёт приложения)
+
+**hours_worked (П2)** — отработанные часы, импорт из учёта времени (не ручной ввод)
+| Поле | Тип |
+| --- | --- |
+| employee_id | FK employees |
+| month | date — 1-е число месяца |
+| hours | float ≥ 0 |
+
+Уникально: (employee_id, month). Нужна для TF / TG всего персонала, включая ремонтников (в проекте 1 часов ремонтников нет → TF / TG только по производству).
+
+**risk_weights (П2)** — веса факторов риска для «machines du jour» (считает приложение, раз в год)
+| Поле | Тип |
+| --- | --- |
+| version | int — номер обучения |
+| factor | enum: tight_tolerance, client_critical, often_rejected, after_setup, after_repair, new_operator, first_run, expensive_part, worn_tool, recent_scrap |
+| rate_ratio, ci_low, ci_high | float — регрессия Пуассона (`qhse.control.factor_effects`) |
+| weight | float — ln(rate_ratio), если ci_low > 1, иначе 0; факторы тяжести (client_critical, expensive_part) — 0 |
+| trained_from, trained_until | date — период обучения |
+| valid_from | date — с какого дня действует |
+
+Уникально: (version, factor). Список «машин дня» за любой день считается с весами, действовавшими в тот день; новая версия — только если на новых данных она лучше случайного выбора (`compare_rules`).
 
 ---
 
@@ -279,6 +327,10 @@ source_type: shift_report, maintenance_event, safety_event, control_check.
 | safety.kind_weights, injury_kinds, self_reported_kinds | dict, list | пирамида Бёрда; травма (victim, body_part, injury_nature) только у soins / accident_sans_arret / accident_arret; оператор сам вводит только situation_dangereuse, остальное — HSE |
 | safety.body_part_weights, injury_nature_weights, severity_weights, days_lost | dict | характер травмы; тяжесть 1–4 (для presqu_accident / situation_dangereuse — потенциальная); дни нетрудоспособности: accident_arret — лог-нормальная (медиана 10), soins / sans_arret — 0 |
 | safety.link_window_hours | float | 24 — `linked_maintenance_id`: ремонт на этом посту в окне ±24 ч (ближайший по началу) |
+| control.* | dict | параметры журнала контролёра и факторов риска (пороги, веса по умолчанию, объёмы) — описание в `config/plant.yaml`, блок `control` |
+| control.kpi.base_months | int | 3 — база KPI «брак € и PPM»: среднее за N месяцев; в проекте 2 — N месяцев **до** go_live_date |
+| control.kpi.rejected_lot_threshold | float | 0.10 из плана работы; в проекте 1 не срабатывает ни разу (брак ~0,7 %, худший лот 2,7 %) → в проекте 2 подбирать по истории лотов завода (карта p по размеру лота) |
+| control.go_live_date **(П2)** | date | дата начала работы контролёра производства: граница «до / после» для KPI 1 (цель −20 %) |
 
 ---
 
