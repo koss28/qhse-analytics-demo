@@ -14,7 +14,6 @@ des curseurs, puis y répond sur les données.
 
 ⚠️ Toutes les données, personnes et références sont **inventées**.
 
-<!-- Captures d'écran : décommenter quand les fichiers sont dans docs/img/
 | | |
 | --- | --- |
 | ![Curseurs sur une simulation](docs/img/01_intuition.png) | ![Carte de contrôle de M07](docs/img/02_carte_controle.png) |
@@ -22,8 +21,8 @@ des curseurs, puis y répond sur les données.
 | ![Biais du contrôleur](docs/img/03_msa.png) | ![Vérification](docs/img/04_verification.png) |
 | *Erreur de mesure : un contrôleur mesure 3 µm trop haut* | *Le guide face à la clé des réponses* |
 
-![Parcours d'un chapitre](docs/img/guide.gif)
--->
+![Tableau du contrôleur qualité production](docs/img/05_controleur.png)
+*Tableau du contrôleur : les 5 machines à contrôler d'abord, pesées par les données*
 
 ## 🇫🇷 Le guide
 
